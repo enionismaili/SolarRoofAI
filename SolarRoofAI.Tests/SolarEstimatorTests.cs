@@ -5,8 +5,11 @@ namespace SolarRoofAI.Tests;
 
 public class SolarEstimatorTests
 {
+    /// UsableAreaFactor osht i fiksuar ne 0.85 me qellim: keto teste e dokumentojne
+    /// aritmetiken e estimator-it, jo default-in e produktit. Default-i real (0.65)
+    /// testohet vec, te FootprintGeometryTests.
     private static SolarEstimator Create(SolarEstimationOptions? options = null) =>
-        new(Options.Create(options ?? new SolarEstimationOptions()));
+        new(Options.Create(options ?? new SolarEstimationOptions { UsableAreaFactor = 0.85 }));
 
     /// Burim qe jep veq rrezatim — estimator-i perdor heuristiken e vet.
     private static SolarResource Psh(double peakSunHours) => new(peakSunHours, null, "test");
@@ -67,7 +70,8 @@ public class SolarEstimatorTests
         {
             PanelWatt = 600,
             PanelWidthM = 2.0,
-            PanelHeightM = 2.0
+            PanelHeightM = 2.0,
+            UsableAreaFactor = 0.85
         });
 
         var result = bigPanels.EstimateFromArea(53.8, Psh(4.2));

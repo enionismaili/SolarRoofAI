@@ -17,10 +17,16 @@ public interface ISolarProvider
 /// Nese jepet, perdoret drejtperdrejt — humbjet s'guxojne me u aplikuar dy here.
 /// Null kur provideri jep veq rrezatim.
 /// </param>
+/// <param name="Scenario">PvgisScenario.Optimum ose .Fixed — mbi cilin skenar osht llogaritur.</param>
+/// <param name="TiltDeg">Pjerresia e SKENARIT, jo e catise reale.</param>
+/// <param name="PvgisAspect">Orientimi i skenarit ne konventen e PVGIS (0=jug).</param>
 public record SolarResource(
     double PeakSunHoursPerDay,
     double? SpecificYieldKwhPerKwp,
-    string Provider
+    string Provider,
+    string? Scenario = null,
+    double? TiltDeg = null,
+    double? PvgisAspect = null
 );
 
 /// Rezultati perfundimtar, pasi siperfaqja e catise osht marre parasysh.

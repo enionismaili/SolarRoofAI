@@ -152,7 +152,11 @@ public static class AnalysesEndpoints
                     analysis.SolarSummary.EstimatedPanelsFit,
                     analysis.SolarSummary.EstimatedSystemKw,
                     analysis.SolarSummary.Provider,
-                    PanelCountMethod.AreaHeuristic
+                    PanelCountMethod.AreaHeuristic,
+                    analysis.SolarSummary.SpecificYieldKwhPerKwp,
+                    analysis.SolarSummary.Scenario,
+                    analysis.SolarSummary.ScenarioTiltDeg,
+                    analysis.SolarSummary.ScenarioPvgisAspect
                 )
             };
         }
@@ -359,7 +363,11 @@ public static class AnalysesEndpoints
                 analysis.SolarSummary.EstimatedPanelsFit,
                 analysis.SolarSummary.EstimatedSystemKw,
                 analysis.SolarSummary.Provider,
-                PanelCountMethod.AreaHeuristic
+                PanelCountMethod.AreaHeuristic,
+                analysis.SolarSummary.SpecificYieldKwhPerKwp,
+                analysis.SolarSummary.Scenario,
+                analysis.SolarSummary.ScenarioTiltDeg,
+                analysis.SolarSummary.ScenarioPvgisAspect
             ),
             segments,
             null,

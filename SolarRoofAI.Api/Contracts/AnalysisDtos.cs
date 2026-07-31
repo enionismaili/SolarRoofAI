@@ -68,7 +68,11 @@ public record SolarSummaryDto
     int EstimatedPanelsFit,
     double EstimatedSystemKw,
     string Provider,
-    string PanelCountMethod
+    string PanelCountMethod,
+    double? SpecificYieldKwhPerKwp,
+    string? Scenario,
+    double? ScenarioTiltDeg,
+    double? ScenarioPvgisAspect
 );
 
 

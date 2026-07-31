@@ -53,18 +53,19 @@ public sealed class MockAnalysisProcessor (
                 Math.Clamp(1.0 - footprint.MatchDistanceM / 50.0, 0.1, 1.0), 2)
         };
 
-        // ---- Modeli i catise (i nxjerre, jo i matur) ----
-        var roofSurfaceM2 = opt.RoofSurfaceFromFootprint(footprint.FootprintAreaM2);
-        var usableM2 = roofSurfaceM2 * Math.Clamp(opt.WellOrientedFraction, 0, 1);
+        // ---- Modeli A: footprint-only ----
+        // Pjerresia edhe orientimi mbeten TE PANJOHUR. Pa to, siperfaqja e catise
+        // s'mund te vleresohet — prandaj mbetet e barabarte me gjurmen (§5.3).
+        var usableM2 = footprint.FootprintAreaM2 * Math.Clamp(opt.UsableAreaFactor, 0, 1);
 
         analysis.RoofModel = new RoofModel
         {
             AnalysisId = analysis.Id,
-            Method = RoofModelMethod.HeuristicGable,
-            EstimatedRoofSurfaceAreaM2 = Math.Round(roofSurfaceM2, 2),
+            Method = RoofModelMethod.FootprintOnly,
+            EstimatedRoofSurfaceAreaM2 = Math.Round(footprint.FootprintAreaM2, 2),
             UsableAreaM2 = Math.Round(usableM2, 2),
-            TiltDeg = opt.AssumedPitchDegrees,
-            AzimuthDegNorthClockwise = opt.AssumedAzimuthNorthClockwise,
+            TiltDeg = null,
+            AzimuthDegNorthClockwise = null,
             Confidence = RoofModelConfidence.Low
         };
 
@@ -81,7 +82,11 @@ public sealed class MockAnalysisProcessor (
             PeakSunHoursPerDay = solar.PeakSunHoursPerDay,
             EstimatedPanelsFit = solar.EstimatedPanelsFit,
             EstimatedSystemKw = solar.EstimatedSystemKw,
-            Provider = solar.Provider
+            Provider = solar.Provider,
+            SpecificYieldKwhPerKwp = resource?.SpecificYieldKwhPerKwp,
+            Scenario = resource?.Scenario,
+            ScenarioTiltDeg = resource?.TiltDeg,
+            ScenarioPvgisAspect = resource?.PvgisAspect
         };
 
         analysis.AssumptionsJson = AnalysisNotes.ToJson(BuildAssumptions(opt, footprint, resource));
@@ -96,10 +101,9 @@ public sealed class MockAnalysisProcessor (
         var list = new List<string>
         {
             $"Poligoni i {footprint.Source} trajtohet si gjurma e catise.",
-            $"Pjerresia e catise osht supozuar {opt.AssumedPitchDegrees.ToString(c)}°; s'osht matur.",
-            $"Azimuti osht supozuar {opt.AssumedAzimuthNorthClockwise.ToString(c)}° (0=veri, orar); s'osht matur.",
-            $"Vetem {(opt.WellOrientedFraction * 100).ToString("0.#", c)}% e siperfaqes se catise osht marre si e orientuar mire.",
-            $"Siperfaqja e instalueshme osht {(opt.UsableAreaFactor * 100).ToString("0.#", c)}% e asaj te orientuar mire.",
+            "Modeli i catise osht 'footprint-only': pjerresia edhe orientimi mbeten te panjohur.",
+            "Siperfaqja e catise osht marre e barabarte me gjurmen planimetrike, pa korrigjim per pjerresi.",
+            $"Siperfaqja e instalueshme osht {(opt.UsableAreaFactor * 100).ToString("0.#", c)}% e gjurmes (setback, pengesa, orientim).",
             $"Paneli: {opt.PanelWatt.ToString(c)} W, {opt.PanelWidthM.ToString(c)} x {opt.PanelHeightM.ToString(c)} m.",
             $"Humbjet e sistemit: {opt.SystemLossesPercent.ToString(c)}%.",
         };
@@ -107,9 +111,19 @@ public sealed class MockAnalysisProcessor (
         if (footprint.DatasetVersion is { } v)
             list.Add($"Versioni i dataset-it te gjurmeve: {v}.");
 
-        list.Add(resource?.SpecificYieldKwhPerKwp is > 0
-            ? $"Prodhimi vjetor vjen prej {resource.Provider} per kete pjerresi edhe azimut."
-            : "Prodhimi vjetor osht llogaritur me heuristiken lokale, jo prej PVGIS.");
+        if (resource?.SpecificYieldKwhPerKwp is > 0)
+        {
+            var tilt = resource.TiltDeg?.ToString(c) ?? "?";
+            var aspect = resource.PvgisAspect?.ToString(c) ?? "?";
+
+            list.Add(resource.Scenario == PvgisScenario.Optimum
+                ? $"Prodhimi osht llogaritur mbi skenarin OPTIMUM te {resource.Provider}: tilt {tilt}°, aspect {aspect}° (0=jug)."
+                : $"Prodhimi osht llogaritur mbi skenar te dhene: tilt {tilt}°, aspect {aspect}° (0=jug).");
+        }
+        else
+        {
+            list.Add("Prodhimi vjetor osht llogaritur me heuristiken lokale, jo prej PVGIS.");
+        }
 
         return list;
     }
@@ -119,7 +133,8 @@ public sealed class MockAnalysisProcessor (
         var warnings = new List<string>
         {
             "Ky osht vleresim paraprak, jo projekt inxhinierik.",
-            "Faqet reale te catise s'jane segmentuar; pjerresia edhe azimuti jane supozime.",
+            "Faqet reale te catise s'jane segmentuar; pjerresia edhe orientimi i catise s'jane matur.",
+            "Kendet e perdorura per prodhimin jane te nje skenari, jo te catise reale — prodhimi real do te jete ma i ulet nese catia s'osht e orientuar mire.",
             "Oxhaqet, dritaret e catise edhe pengesat tjera s'jane zbuluar.",
             "Hijezimi prej ndertesave ose pemeve s'osht modeluar.",
             $"Numri i paneleve osht nxjerre me metoden '{PanelCountMethod.AreaHeuristic}', pa panel packing gjeometrik.",

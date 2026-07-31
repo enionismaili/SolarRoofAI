@@ -223,6 +223,19 @@ namespace SolarRoofAI.Api.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<string>("Scenario")
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<double?>("ScenarioPvgisAspect")
+                        .HasColumnType("double");
+
+                    b.Property<double?>("ScenarioTiltDeg")
+                        .HasColumnType("double");
+
+                    b.Property<double?>("SpecificYieldKwhPerKwp")
+                        .HasColumnType("double");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AnalysisId")

@@ -26,8 +26,9 @@ public sealed class PvgisSolarProvider(
         // Pjerresia edhe azimuti hyjne ne celes: po ndryshuan, rezultati i ruajtur s'vlen ma.
         var key = $"pvgis:{Math.Round(latitude, decimals).ToString(CultureInfo.InvariantCulture)}:" +
                   $"{Math.Round(longitude, decimals).ToString(CultureInfo.InvariantCulture)}:" +
-                  $"{_solar.AssumedPitchDegrees.ToString(CultureInfo.InvariantCulture)}:" +
-                  $"{_solar.ToPvgisAspect().ToString(CultureInfo.InvariantCulture)}";
+                  $"{_opt.Scenario}:" +
+                  $"{_opt.FixedTiltDegrees.ToString(CultureInfo.InvariantCulture)}:" +
+                  $"{_opt.ToPvgisAspect().ToString(CultureInfo.InvariantCulture)}";
 
         if (cache.TryGetValue<SolarResource>(key, out var cached) && cached is not null)
             return cached;
@@ -43,19 +44,21 @@ public sealed class PvgisSolarProvider(
 
     private async Task<SolarResource?> FetchAsync(double latitude, double longitude, CancellationToken ct)
     {
-        // Humbjet, pjerresia edhe azimuti i jep konfigurimi i vetem i sistemit, keshtu qe
-        // E_y i PVGIS-it edhe siperfaqja e llogaritur nisen prej te njejteve supozime.
+        // Modeli A: pjerresia e catise s'dihet. Ose e lem PVGIS-in me zgjedh kendet
+        // ma te mira per lokacionin, ose i japim kende te deklaruara (Modeli C).
         //
-        // Pa 'angle' edhe 'aspect' PVGIS supozon panel te shtrire horizontalisht (0°),
-        // qe per nje catie te pjerret e nenvleresonte prodhimin ndjeshem.
+        // Pa 'angle'/'aspect' edhe pa 'optimalangles', PVGIS supozon panel horizontal (0°),
+        // qe e nenvleresonte prodhimin ndjeshem.
         var url = "PVcalc?" +
                   $"lat={latitude.ToString(CultureInfo.InvariantCulture)}" +
                   $"&lon={longitude.ToString(CultureInfo.InvariantCulture)}" +
                   "&peakpower=1" +
                   $"&loss={_solar.SystemLossesPercent.ToString(CultureInfo.InvariantCulture)}" +
-                  $"&angle={_solar.AssumedPitchDegrees.ToString(CultureInfo.InvariantCulture)}" +
-                  // Konventa e brendshme osht 0=veri/orar; PVGIS e do 0=jug.
-                  $"&aspect={_solar.ToPvgisAspect().ToString(CultureInfo.InvariantCulture)}" +
+                  (_opt.UseOptimalAngles
+                      ? "&optimalangles=1"
+                      : $"&angle={_opt.FixedTiltDegrees.ToString(CultureInfo.InvariantCulture)}" +
+                        // Konventa e brendshme osht 0=veri/orar; PVGIS e do 0=jug.
+                        $"&aspect={_opt.ToPvgisAspect().ToString(CultureInfo.InvariantCulture)}") +
                   "&outputformat=json";
 
         try
@@ -101,11 +104,35 @@ public sealed class PvgisSolarProvider(
                 return null;
             }
 
-            logger.LogInformation(
-                "PVGIS per ({Lat},{Lon}): {Psh} kWh/m²/dite, {Yield} kWh/vit per kWp.",
-                latitude, longitude, peakSunHours, specificYield);
+            // Kendet qe PVGIS i ka perdorur — te skenarit, jo te catise.
+            double? tilt = null, aspect = null;
 
-            return new SolarResource(peakSunHours, specificYield, "pvgis");
+            if (doc.RootElement.TryGetProperty("inputs", out var inputs) &&
+                inputs.TryGetProperty("mounting_system", out var mount) &&
+                mount.TryGetProperty("fixed", out var fixedMount))
+            {
+                if (fixedMount.TryGetProperty("slope", out var slope) &&
+                    slope.TryGetProperty("value", out var slopeValue) &&
+                    slopeValue.TryGetDouble(out var t))
+                {
+                    tilt = t;
+                }
+
+                if (fixedMount.TryGetProperty("azimuth", out var az) &&
+                    az.TryGetProperty("value", out var azValue) &&
+                    azValue.TryGetDouble(out var a))
+                {
+                    aspect = a;
+                }
+            }
+
+            logger.LogInformation(
+                "PVGIS per ({Lat},{Lon}), skenari {Scenario}: tilt {Tilt}°, aspect {Aspect}°, " +
+                "{Psh} kWh/m²/dite, {Yield} kWh/vit per kWp.",
+                latitude, longitude, _opt.Scenario, tilt, aspect, peakSunHours, specificYield);
+
+            return new SolarResource(
+                peakSunHours, specificYield, "pvgis", _opt.Scenario, tilt, aspect);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

@@ -173,42 +173,21 @@ public class FootprintGeometryTests
         Assert.Equal(5, wkt.Split(',').Length);
     }
 
-    // ---- Forma e catise ----
+    // ---- Modeli A: siperfaqja e perdorshme ----
 
-    /// RoofSurfaceFromFootprint jep siperfaqen e PLOTE te catise; filtri i
-    /// orientimit aplikohet vec, qe hapat te mos fshihen ne nje numer te vetem.
     [Fact]
-    public void RoofSurfaceExpandsTheFootprintByPitch()
+    public void UsableAreaIsAShareOfTheFootprint()
     {
-        var opt = new SolarEstimationOptions { AssumedPitchDegrees = 35 };
+        var opt = new SolarEstimationOptions { UsableAreaFactor = 0.65 };
 
-        // 144.7 / cos(35) = 176.65
-        Assert.InRange(opt.RoofSurfaceFromFootprint(144.7), 176.4, 176.9);
+        Assert.InRange(200 * opt.UsableAreaFactor, 129.9, 130.1);
     }
 
     [Fact]
-    public void FlatRoofKeepsTheFootprintArea()
+    public void UsableAreaFactorDefaultIsNotOptimistic()
     {
-        var opt = new SolarEstimationOptions { AssumedPitchDegrees = 0 };
-
-        Assert.InRange(opt.RoofSurfaceFromFootprint(100), 99.9, 100.1);
-    }
-
-    [Fact]
-    public void SteeperPitchGivesMoreSurface()
-    {
-        var shallow = new SolarEstimationOptions { AssumedPitchDegrees = 15 };
-        var steep = new SolarEstimationOptions { AssumedPitchDegrees = 45 };
-
-        Assert.True(steep.RoofSurfaceFromFootprint(100) > shallow.RoofSurfaceFromFootprint(100));
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-50)]
-    public void NonPositiveFootprintYieldsNoRoof(double footprint)
-    {
-        Assert.Equal(0, new SolarEstimationOptions().RoofSurfaceFromFootprint(footprint));
+        // §5.5 — nje faktor i larte mbi TERE gjurmen do te ishte tepër optimist.
+        Assert.True(new SolarEstimationOptions().UsableAreaFactor <= 0.7);
     }
 
     // ---- Konventa e azimutit (§6) ----
@@ -220,7 +199,7 @@ public class FootprintGeometryTests
     [InlineData(90, -90)]    // lindje
     public void AzimuthConvertsToThePvgisConvention(double northClockwise, double expectedAspect)
     {
-        var opt = new SolarEstimationOptions { AssumedAzimuthNorthClockwise = northClockwise };
+        var opt = new PvgisOptions { FixedAzimuthNorthClockwise = northClockwise };
 
         Assert.Equal(expectedAspect, opt.ToPvgisAspect(), 6);
     }
@@ -228,15 +207,26 @@ public class FootprintGeometryTests
     [Fact]
     public void NorthConvertsToPvgisOneEightyEitherSign()
     {
-        var opt = new SolarEstimationOptions { AssumedAzimuthNorthClockwise = 0 };
+        var opt = new PvgisOptions { FixedAzimuthNorthClockwise = 0 };
 
         Assert.Equal(180, Math.Abs(opt.ToPvgisAspect()), 6);
     }
 
     [Fact]
-    public void DefaultAzimuthIsSouth()
+    public void DefaultScenarioIsOptimum()
     {
-        Assert.Equal(0, new SolarEstimationOptions().ToPvgisAspect(), 6);
+        var opt = new PvgisOptions();
+
+        Assert.Equal(PvgisScenario.Optimum, opt.Scenario);
+        Assert.True(opt.UseOptimalAngles);
+    }
+
+    [Fact]
+    public void FixedScenarioDoesNotUseOptimalAngles()
+    {
+        var opt = new PvgisOptions { Scenario = PvgisScenario.Fixed };
+
+        Assert.False(opt.UseOptimalAngles);
     }
 
     // ---- Fallback-u ----

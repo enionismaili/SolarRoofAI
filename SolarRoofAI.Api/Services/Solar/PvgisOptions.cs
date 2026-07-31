@@ -22,4 +22,40 @@ public sealed class PvgisOptions
     /// Sa dhjetore te koordinatave hyjne ne cache key. 3 dhjetore ≈ 110 m,
     /// ma imet se kaq rrezatimi s'ndryshon.
     public int CacheKeyDecimals { get; set; } = 3;
+
+    // ---- Skenari (§5.4 Modeli A) ----
+    // Pjerresia e catise s'dihet, keshtu qe prodhimi llogaritet mbi nje skenar
+    // TE DEKLARUAR. Keto kende s'jane te catise reale — mos i paraqit si te tilla.
+
+    /// PvgisScenario.Optimum ose PvgisScenario.Fixed.
+    public string Scenario { get; set; } = PvgisScenario.Optimum;
+
+    /// Perdoret veq kur Scenario = "fixed".
+    public double FixedTiltDegrees { get; set; } = 35.0;
+
+    /// Konventa e brendshme: 0 = veri, orar. 180 = jug. Veq kur Scenario = "fixed".
+    public double FixedAzimuthNorthClockwise { get; set; } = 180.0;
+
+    public bool UseOptimalAngles =>
+        string.Equals(Scenario, PvgisScenario.Optimum, StringComparison.OrdinalIgnoreCase);
+
+    /// Konventa e brendshme (0=veri, orar) -> konventa e PVGIS (0=jug, 90=perendim, -90=lindje).
+    public double ToPvgisAspect()
+    {
+        var aspect = (FixedAzimuthNorthClockwise - 180.0) % 360.0;
+
+        if (aspect > 180.0) aspect -= 360.0;
+        if (aspect <= -180.0) aspect += 360.0;
+
+        return aspect;
+    }
+}
+
+public static class PvgisScenario
+{
+    /// PVGIS i zgjedh vete kendet ma te mira per lokacionin.
+    public const string Optimum = "optimum";
+
+    /// Kende te dhena prej konfigurimit ose perdoruesit (Modeli C).
+    public const string Fixed = "fixed";
 }
