@@ -1,10 +1,29 @@
 namespace SolarRoofAI.Api.Services.Solar;
 
+/// Burimi diellor per nje lokacion. Kthen veq ato qe dihen prej koordinatave —
+/// panelet edhe kW-t varen prej siperfaqes se catise, keshtu qe i llogarit ISolarEstimator.
 public interface ISolarProvider
 {
-    Task<SolarEstimate> EstimateAsync(double latitude, double longitude, CancellationToken ct);
+    /// Kthen null nese burimi s'osht i disponueshem (rrjeti, timeout, lokacion jashte mbulimit).
+    /// Thirresi atehere bie ne fallback-un e konfiguruar ne SolarEstimation.
+    Task<SolarResource?> GetResourceAsync(double latitude, double longitude, CancellationToken ct);
 }
 
+/// <param name="PeakSunHoursPerDay">
+/// Rrezatimi ditor ne planin e pjerret (kWh/m²/dite). Te PVGIS: H(i)_d.
+/// </param>
+/// <param name="SpecificYieldKwhPerKwp">
+/// Prodhimi vjetor per kWp te instaluar, NET prej te gjitha humbjeve (te PVGIS: E_y).
+/// Nese jepet, perdoret drejtperdrejt — humbjet s'guxojne me u aplikuar dy here.
+/// Null kur provideri jep veq rrezatim.
+/// </param>
+public record SolarResource(
+    double PeakSunHoursPerDay,
+    double? SpecificYieldKwhPerKwp,
+    string Provider
+);
+
+/// Rezultati perfundimtar, pasi siperfaqja e catise osht marre parasysh.
 public record SolarEstimate(
     double EstimatedKwhPerYear,
     double PeakSunHoursPerDay,

@@ -21,10 +21,6 @@ public sealed class MockAnalysisProcessor (
         analysis.ImageryAttribution = img.Attribution;
         analysis.ImageryCapturedAtUtc = DateTime.UtcNow;
 
-        //logger.LogInformation($"Loaded imagery: {img.Bytes} bytes, {img.ContentType}", img.Bytes.Length, img.ContentType);
-
-
-
         //simulim i punes si API call ose pune e ML-it
         await Task.Delay(TimeSpan.FromSeconds(1), cT);
 
@@ -47,12 +43,12 @@ public sealed class MockAnalysisProcessor (
         });
 
 
-        // Peak sun hours (per momentin po e marrim prej ni provideri fake, masanej e konfigurojme njo real
-        var baseSolar = await solarProvider.EstimateAsync(analysis.Latitude, analysis.Longitude, cT);
-        var peakSunHours = baseSolar.PeakSunHoursPerDay;
+        // Burimi diellor per kete lokacion. Nese provideri s'jep vlere, SolarEstimator
+        // bie ne fallback-un e konfiguruar.
+        var resource = await solarProvider.GetResourceAsync(analysis.Latitude, analysis.Longitude, cT);
 
         var totalRoofAreaM2 = analysis.RoofSegments.Sum(s => s.AreaM2);
-        var solar = solarEstimator.EstimateFromArea(totalRoofAreaM2, peakSunHours);
+        var solar = solarEstimator.EstimateFromArea(totalRoofAreaM2, resource);
 
         analysis.SolarSummary = new SolarSummary
         {

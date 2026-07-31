@@ -4,10 +4,10 @@ namespace SolarRoofAI.Api.Services.Solar;
 
 public interface ISolarEstimator
 {
-    /// <param name="peakSunHoursPerDay">
-    /// Prej ISolarProvider (lokacion-specifik). Nese osht null, perdoret vlera prej konfigurimit.
+    /// <param name="resource">
+    /// Prej ISolarProvider (lokacion-specifik). Nese osht null, perdoren vlerat e konfigurimit.
     /// </param>
-    SolarEstimate EstimateFromArea(double roofAreaM2, double? peakSunHoursPerDay = null);
+    SolarEstimate EstimateFromArea(double roofAreaM2, SolarResource? resource = null);
 }
 
 /// I vetmi vend ku bahet llogaritja heuristike. Me pat dy kopje (ketu edhe inline
@@ -17,9 +17,9 @@ public sealed class SolarEstimator(IOptions<SolarEstimationOptions> options) : I
 {
     private readonly SolarEstimationOptions _opt = options.Value;
 
-    public SolarEstimate EstimateFromArea(double roofAreaM2, double? peakSunHoursPerDay = null)
+    public SolarEstimate EstimateFromArea(double roofAreaM2, SolarResource? resource = null)
     {
-        var peakSunHours = peakSunHoursPerDay ?? _opt.PeakSunHoursPerDay;
+        var peakSunHours = resource?.PeakSunHoursPerDay ?? _opt.PeakSunHoursPerDay;
 
         var panelAreaM2 = _opt.PanelWidthM * _opt.PanelHeightM;
         var usableAreaM2 = Math.Max(0, roofAreaM2) * _opt.UsableAreaFactor;
@@ -27,14 +27,27 @@ public sealed class SolarEstimator(IOptions<SolarEstimationOptions> options) : I
         var panels = panelAreaM2 <= 0 ? 0 : (int)Math.Floor(usableAreaM2 / panelAreaM2);
         var systemKw = panels * (_opt.PanelWatt / 1000.0);
 
-        var performanceRatio = Math.Max(0, 1.0 - (_opt.SystemLossesPercent / 100.0));
-        var kwhPerYear = systemKw * peakSunHours * 365.0 * performanceRatio;
+        var specificYield = resource?.SpecificYieldKwhPerKwp;
+        double kwhPerYear;
+
+        if (specificYield is > 0)
+        {
+            // Prodhimi i matur per kWp osht tashme NET prej humbjeve (temperature, AOI,
+            // spektri, kabllot). Me e shumezu prapë me performanceRatio do t'i numronte dy here.
+            kwhPerYear = systemKw * specificYield.Value;
+        }
+        else
+        {
+            // Fallback heuristik: rrezatim x koha x nje raport i sheshte performance.
+            var performanceRatio = Math.Max(0, 1.0 - (_opt.SystemLossesPercent / 100.0));
+            kwhPerYear = systemKw * peakSunHours * 365.0 * performanceRatio;
+        }
 
         return new SolarEstimate(
             EstimatedKwhPerYear: Math.Round(kwhPerYear, 0),
             PeakSunHoursPerDay: peakSunHours,
             EstimatedPanelsFit: panels,
             EstimatedSystemKw: Math.Round(systemKw, 2),
-            Provider: "heuristic");
+            Provider: resource?.Provider ?? "heuristic");
     }
 }

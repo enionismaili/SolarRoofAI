@@ -298,10 +298,10 @@ public static class AnalysesEndpoints
         // siperfaqja totale nga segmentet ne databaze
         var totalRoofAreaM2 = analysis.RoofSegments.Sum(s => s.AreaM2);
 
-        // peak sun hours merret prej solarProvider (per momentin osht fake); llogaritja
-        // tjeter osht e njejta heuristike qe perdor edhe worker-i — nje kopje e vetme.
-        var baseSolar = await solarProvider.EstimateAsync(analysis.Latitude, analysis.Longitude, ct);
-        var solar = solarEstimator.EstimateFromArea(totalRoofAreaM2, baseSolar.PeakSunHoursPerDay);
+        // burimi diellor merret prej solarProvider; llogaritja tjeter osht e njejta
+        // qe perdor edhe worker-i — nje kopje e vetme.
+        var resource = await solarProvider.GetResourceAsync(analysis.Latitude, analysis.Longitude, ct);
+        var solar = solarEstimator.EstimateFromArea(totalRoofAreaM2, resource);
 
         // upsert SolarSummary
         analysis.SolarSummary ??= new SolarRoofAI.Api.Domain.SolarSummary

@@ -8,12 +8,15 @@ public class SolarEstimatorTests
     private static SolarEstimator Create(SolarEstimationOptions? options = null) =>
         new(Options.Create(options ?? new SolarEstimationOptions()));
 
+    /// Burim qe jep veq rrezatim — estimator-i perdor heuristiken e vet.
+    private static SolarResource Psh(double peakSunHours) => new(peakSunHours, null, "test");
+
     [Theory]
     [InlineData(0)]
     [InlineData(-100)]
     public void NonPositiveArea_YieldsNothing(double area)
     {
-        var result = Create().EstimateFromArea(area, peakSunHoursPerDay: 4.2);
+        var result = Create().EstimateFromArea(area, Psh(4.2));
 
         Assert.Equal(0, result.EstimatedPanelsFit);
         Assert.Equal(0, result.EstimatedSystemKw);
@@ -26,7 +29,7 @@ public class SolarEstimatorTests
     [Fact]
     public void ComputesPanelsSystemSizeAndAnnualYield()
     {
-        var result = Create().EstimateFromArea(53.8, peakSunHoursPerDay: 4.2);
+        var result = Create().EstimateFromArea(53.8, Psh(4.2));
 
         Assert.Equal(22, result.EstimatedPanelsFit);
         Assert.Equal(9.57, result.EstimatedSystemKw);
@@ -37,8 +40,8 @@ public class SolarEstimatorTests
     [Fact]
     public void SuppliedPeakSunHours_DrivesTheYield()
     {
-        var low = Create().EstimateFromArea(53.8, peakSunHoursPerDay: 3.0);
-        var high = Create().EstimateFromArea(53.8, peakSunHoursPerDay: 5.0);
+        var low = Create().EstimateFromArea(53.8, Psh(3.0));
+        var high = Create().EstimateFromArea(53.8, Psh(5.0));
 
         Assert.Equal(3.0, low.PeakSunHoursPerDay);
         Assert.Equal(5.0, high.PeakSunHoursPerDay);
@@ -47,13 +50,14 @@ public class SolarEstimatorTests
     }
 
     [Fact]
-    public void FallsBackToConfiguredPeakSunHours_WhenNoneSupplied()
+    public void FallsBackToConfiguredPeakSunHours_WhenNoResource()
     {
         var estimator = Create(new SolarEstimationOptions { PeakSunHoursPerDay = 3.7 });
 
         var result = estimator.EstimateFromArea(53.8);
 
         Assert.Equal(3.7, result.PeakSunHoursPerDay);
+        Assert.Equal("heuristic", result.Provider);
     }
 
     [Fact]
@@ -66,7 +70,7 @@ public class SolarEstimatorTests
             PanelHeightM = 2.0
         });
 
-        var result = bigPanels.EstimateFromArea(53.8, peakSunHoursPerDay: 4.2);
+        var result = bigPanels.EstimateFromArea(53.8, Psh(4.2));
 
         // 45.73 m² te perdorshme / 4 m² per panel = 11 panele; 11 * 600W = 6.6 kW
         Assert.Equal(11, result.EstimatedPanelsFit);
@@ -79,8 +83,8 @@ public class SolarEstimatorTests
         var lossless = Create(new SolarEstimationOptions { SystemLossesPercent = 0 });
         var lossy = Create(new SolarEstimationOptions { SystemLossesPercent = 50 });
 
-        var a = lossless.EstimateFromArea(53.8, peakSunHoursPerDay: 4.2);
-        var b = lossy.EstimateFromArea(53.8, peakSunHoursPerDay: 4.2);
+        var a = lossless.EstimateFromArea(53.8, Psh(4.2));
+        var b = lossy.EstimateFromArea(53.8, Psh(4.2));
 
         // Cdo rezultat rrumbullakoset veç, keshtu qe gjysma s'bie saktesisht — toleranca 1 kWh.
         var half = a.EstimatedKwhPerYear / 2;
@@ -95,5 +99,63 @@ public class SolarEstimatorTests
 
         Assert.True(full.EstimateFromArea(53.8).EstimatedPanelsFit >
                     half.EstimateFromArea(53.8).EstimatedPanelsFit);
+    }
+
+    // ---- Specific yield (PVGIS) ----
+
+    /// E_y osht NET prej humbjeve. 9.57 kW * 1137.15 kWh/kWp = 10883 kWh/vit,
+    /// pa u aplikuar performanceRatio-ja e dyte.
+    [Fact]
+    public void SpecificYield_IsUsedDirectly_WithoutReapplyingLosses()
+    {
+        var pvgis = new SolarResource(4.01, 1137.15, "pvgis");
+
+        var result = Create().EstimateFromArea(53.8, pvgis);
+
+        Assert.Equal(9.57, result.EstimatedSystemKw);
+        Assert.InRange(result.EstimatedKwhPerYear, 10882, 10884);
+        Assert.Equal("pvgis", result.Provider);
+    }
+
+    /// Nese humbjet do te aplikoheshin dy here, ndryshimi i SystemLossesPercent
+    /// do ta levizte rezultatin. S'guxon.
+    [Fact]
+    public void SpecificYield_DoesNotShrinkWhenConfiguredLossesChange()
+    {
+        var pvgis = new SolarResource(4.01, 1137.15, "pvgis");
+
+        var a = Create(new SolarEstimationOptions { SystemLossesPercent = 0 })
+            .EstimateFromArea(53.8, pvgis);
+
+        var b = Create(new SolarEstimationOptions { SystemLossesPercent = 40 })
+            .EstimateFromArea(53.8, pvgis);
+
+        Assert.Equal(a.EstimatedKwhPerYear, b.EstimatedKwhPerYear);
+    }
+
+    /// Heuristika e mbivleresonte prodhimin sepse nje raport i sheshte 14% s'i mbulon
+    /// humbjet e temperatures, AOI-se edhe spektrit qe PVGIS i mat.
+    [Fact]
+    public void SpecificYield_ProducesLowerYieldThanTheFlatHeuristic()
+    {
+        var estimator = Create();
+
+        var heuristic = estimator.EstimateFromArea(53.8, Psh(4.01));
+        var measured = estimator.EstimateFromArea(53.8, new SolarResource(4.01, 1137.15, "pvgis"));
+
+        Assert.True(measured.EstimatedKwhPerYear < heuristic.EstimatedKwhPerYear);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void NonPositiveSpecificYield_FallsBackToTheHeuristic(double specificYield)
+    {
+        var estimator = Create();
+
+        var result = estimator.EstimateFromArea(53.8, new SolarResource(4.2, specificYield, "broken"));
+        var heuristic = estimator.EstimateFromArea(53.8, Psh(4.2));
+
+        Assert.Equal(heuristic.EstimatedKwhPerYear, result.EstimatedKwhPerYear);
     }
 }

@@ -82,13 +82,35 @@ else
 builder.Services.Configure<SolarEstimationOptions>(
     builder.Configuration.GetSection(SolarEstimationOptions.SectionName));
 
-builder.Services.AddScoped<ISolarProvider, FakeSolarProvider>();
+var pvgisSection = builder.Configuration.GetSection(PvgisOptions.SectionName);
+builder.Services.Configure<PvgisOptions>(pvgisSection);
+
+var pvgis = pvgisSection.Get<PvgisOptions>() ?? new PvgisOptions();
+
+if (pvgis.Enabled)
+{
+    builder.Services.AddMemoryCache();
+
+    builder.Services.AddHttpClient<ISolarProvider, PvgisSolarProvider>(client =>
+    {
+        client.BaseAddress = new Uri(pvgis.BaseUrl);
+        client.Timeout = TimeSpan.FromSeconds(Math.Max(1, pvgis.TimeoutSeconds) + 5);
+    });
+}
+else
+{
+    builder.Services.AddScoped<ISolarProvider, FakeSolarProvider>();
+}
+
 builder.Services.AddSingleton<ISolarEstimator, SolarEstimator>();
 
 var app = builder.Build();
 
 app.Logger.LogInformation("Imagery store: {Store}",
     r2.IsConfigured ? "Cloudflare R2" : "local folder (R2 s'osht konfiguruar)");
+
+app.Logger.LogInformation("Solar provider: {Provider}",
+    pvgis.Enabled ? $"PVGIS ({pvgis.BaseUrl})" : "fake (Pvgis:Enabled=false)");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
