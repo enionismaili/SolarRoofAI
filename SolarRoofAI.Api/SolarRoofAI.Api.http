@@ -1,6 +1,85 @@
-@SolarRoofAI.Api_HostAddress = http://localhost:5046
+@host = http://localhost:5046
 
-GET {{SolarRoofAI.Api_HostAddress}}/weatherforecast/
+### Root / health
+GET {{host}}/
 Accept: application/json
 
-###
+### Create an analysis (queues it for the background worker)
+# @name createAnalysis
+POST {{host}}/api/analyses
+Content-Type: application/json
+
+{
+  "latitude": 42.6629,
+  "longitude": 21.1655
+}
+
+### Id of the analysis created above, reused by the requests below
+@analysisId = {{createAnalysis.response.body.id}}
+
+### List all analyses
+GET {{host}}/api/analyses
+Accept: application/json
+
+### Get one analysis, with segments and solar summary
+GET {{host}}/api/analyses/{{analysisId}}
+Accept: application/json
+
+### Status only (cheap poll while processing)
+GET {{host}}/api/analyses/{{analysisId}}/status
+Accept: application/json
+
+### Live progress (SSE). Subscribe right after creating, or the run may finish first.
+GET {{host}}/api/analyses/{{analysisId}}/events
+Accept: text/event-stream
+
+### Roof imagery bytes (streamed from the imagery store)
+GET {{host}}/api/analyses/{{analysisId}}/imagery
+
+### Imagery metadata, without downloading the image
+GET {{host}}/api/analyses/{{analysisId}}/imagery/meta
+Accept: application/json
+
+### Replace the roof segments
+POST {{host}}/api/analyses/{{analysisId}}/segments
+Content-Type: application/json
+
+{
+  "roofSegments": [
+    {
+      "geoJson": "{\"type\":\"Polygon\",\"coordinates\":[[[21.1655,42.6629],[21.1656,42.6629],[21.1656,42.6630],[21.1655,42.6630],[21.1655,42.6629]]]}",
+      "areaM2": 35.2,
+      "confidence": 0.88
+    }
+  ]
+}
+
+### Recalculate the solar estimate from the stored segments
+POST {{host}}/api/analyses/{{analysisId}}/recalculate-solar
+Accept: application/json
+
+### Set status (only Pending, Processing, Completed, Failed are accepted)
+PUT {{host}}/api/analyses/{{analysisId}}/status
+Content-Type: application/json
+
+{
+  "status": "Completed"
+}
+
+### Unknown status is rejected with 400
+PUT {{host}}/api/analyses/{{analysisId}}/status
+Content-Type: application/json
+
+{
+  "status": "banana"
+}
+
+### Retry (allowed only while the analysis is Failed)
+POST {{host}}/api/analyses/{{analysisId}}/retry
+
+### Delete the analysis and its stored imagery
+DELETE {{host}}/api/analyses/{{analysisId}}
+
+### OpenAPI document (Development only)
+GET {{host}}/openapi/v1.json
+Accept: application/json

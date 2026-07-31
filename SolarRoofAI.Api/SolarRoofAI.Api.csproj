@@ -12,6 +12,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- LocalFileImageryProvider e lexon kete prej ContentRootPath. Web SDK i kopjon
+         automatikisht veq wwwroot/** dhe appsettings, keshtu qe pa kete rresht
+         Assets/ mungon ne publish edhe cdo analize deshton me FileNotFoundException. -->
+    <Content Include="Assets\**"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="AWSSDK.S3" Version="4.0.101.6" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.10" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.10" />
