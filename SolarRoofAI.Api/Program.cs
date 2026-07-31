@@ -1,29 +1,94 @@
+using Amazon.S3;
 using Microsoft.EntityFrameworkCore;
 using SolarRoofAI.Api.Persistence;
-using SolarRoofAI.Api.Contracts;
-using SolarRoofAI.Api.Domain;
 using SolarRoofAI.Api.Endpoints;
-
-
+using SolarRoofAI.Api.Services;
+using SolarRoofAI.Api.Services.Imagery;
+using SolarRoofAI.Api.Services.Solar;
+using SolarRoofAI.Api.Services.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// ---- Database ----
 builder.Services.AddDbContext<SolarRoofDbContext>(options =>
 {
     var cs = builder.Configuration.GetConnectionString("DefaultConnection");
-    options.UseMySql(cs, ServerVersion.AutoDetect(cs),
-        mySqlOptions => mySqlOptions.EnableRetryOnFailure());
+
+    if (string.IsNullOrWhiteSpace(cs))
+        throw new InvalidOperationException(
+            "ConnectionStrings:DefaultConnection mungon. Vendose me: " +
+            "dotnet user-secrets set \"ConnectionStrings:DefaultConnection\" \"<connection string>\"");
+
+    // Version eksplicit ne vend te ServerVersion.AutoDetect(cs): AutoDetect hap lidhje me DB-ne
+    // ne startup (app-i s'boot-on nese DB osht down) edhe ne design-time
+    // (dotnet ef migrations add deshton pa DB te gjalle).
+    var serverVersion = ServerVersion.Parse(
+        builder.Configuration.GetValue<string>("Database:ServerVersion") ?? "8.0.36-mysql");
+
+    options.UseMySql(cs, serverVersion, mySqlOptions => mySqlOptions.EnableRetryOnFailure());
 });
 
 builder.Services.AddOpenApi();
 
-builder.Services.AddSingleton<SolarRoofAI.Api.Services.IAnalysisQueue, SolarRoofAI.Api.Services.AnalysisQueue>();
-builder.Services.AddScoped<SolarRoofAI.Api.Services.IAnalysisProcessor, SolarRoofAI.Api.Services.MockAnalysisProcessor>();
-builder.Services.AddHostedService<SolarRoofAI.Api.Services.AnalysisWorker>();
-builder.Services.AddScoped<SolarRoofAI.Api.Services.Imagery.IImageryProvider, SolarRoofAI.Api.Services.Imagery.FakeImageryProvider>();
+// ---- Analysis pipeline ----
+builder.Services.AddSingleton<IAnalysisQueue, AnalysisQueue>();
+builder.Services.AddScoped<IAnalysisProcessor, MockAnalysisProcessor>();
+builder.Services.AddHostedService<AnalysisWorker>();
+builder.Services.AddSingleton<IAnalysisEventHub, AnalysisEventHub>();
 
+// Queue-ja osht in-memory: ne restart, ri-vendos 'Pending' dhe cliro 'Processing' te mbetura.
+builder.Services.AddHostedService<AnalysisRecoveryService>();
+
+// ---- Imagery provider (prej ku merret imazhi) ----
+builder.Services.Configure<LocalImageryOptions>(opt =>
+{
+    opt.Path = Path.Combine(builder.Environment.ContentRootPath,
+        builder.Configuration.GetValue<string>("Imagery:LocalPath") ?? "Assets/home.png");
+});
+builder.Services.AddScoped<IImageryProvider, LocalFileImageryProvider>();
+
+// ---- Imagery store (ku ruhet imazhi) ----
+var r2Section = builder.Configuration.GetSection(R2Options.SectionName);
+builder.Services.Configure<R2Options>(r2Section);
+
+var r2 = r2Section.Get<R2Options>() ?? new R2Options();
+
+if (r2.IsConfigured)
+{
+    builder.Services.AddSingleton<IAmazonS3>(_ =>
+    {
+        var config = new AmazonS3Config
+        {
+            ServiceURL = r2.ServiceUrl,
+            ForcePathStyle = true,        // R2 e kerkon path-style addressing
+            AuthenticationRegion = "auto" // R2 s'ka regione; "auto" osht placeholder-i i kerkuar
+        };
+
+        return new AmazonS3Client(r2.AccessKeyId, r2.SecretAccessKey, config);
+    });
+
+    builder.Services.AddSingleton<IImageryStore, R2ImageryStore>();
+}
+else
+{
+    // Pa R2 credentials -> ruaji ne disk, qe dev-i te vazhdoje pa u bllokuar.
+    builder.Services.Configure<LocalImageryStoreOptions>(opt =>
+        opt.RootPath = Path.Combine(builder.Environment.ContentRootPath, "Storage", "imagery"));
+
+    builder.Services.AddSingleton<IImageryStore, LocalFolderImageryStore>();
+}
+
+// ---- Solar ----
+builder.Services.Configure<SolarEstimationOptions>(
+    builder.Configuration.GetSection(SolarEstimationOptions.SectionName));
+
+builder.Services.AddScoped<ISolarProvider, FakeSolarProvider>();
+builder.Services.AddSingleton<ISolarEstimator, SolarEstimator>();
 
 var app = builder.Build();
+
+app.Logger.LogInformation("Imagery store: {Store}",
+    r2.IsConfigured ? "Cloudflare R2" : "local folder (R2 s'osht konfiguruar)");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -42,4 +107,3 @@ app.MapGet("/", () => Results.Ok(new {
 }));
 
 app.Run();
-

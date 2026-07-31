@@ -28,17 +28,48 @@ namespace SolarRoofAI.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("char(36)");
 
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("FailedAtUtc")
                         .HasColumnType("datetime(6)");
 
                     b.Property<string>("FailureReason")
                         .HasColumnType("longtext");
+
+                    b.Property<string>("ImageryAttribution")
+                        .HasMaxLength(512)
+                        .HasColumnType("varchar(512)");
+
+                    b.Property<byte[]>("ImageryBytes")
+                        .HasColumnType("LONGBLOB");
+
+                    b.Property<DateTime?>("ImageryCapturedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ImageryContentType")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("ImageryObjectKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<string>("ImagerySource")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.Property<double>("Latitude")
                         .HasColumnType("double");
 
                     b.Property<double>("Longitude")
                         .HasColumnType("double");
+
+                    b.Property<DateTime?>("StartedAtUtc")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -75,6 +106,42 @@ namespace SolarRoofAI.Api.Migrations
                     b.ToTable("RoofSegments");
                 });
 
+            modelBuilder.Entity("SolarRoofAI.Api.Domain.SolarSummary", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("AnalysisId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<double>("EstimatedKwhPerYear")
+                        .HasColumnType("double");
+
+                    b.Property<int>("EstimatedPanelsFit")
+                        .HasColumnType("int");
+
+                    b.Property<double>("EstimatedSystemKw")
+                        .HasColumnType("double");
+
+                    b.Property<double>("PeakSunHoursPerDay")
+                        .HasColumnType("double");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AnalysisId")
+                        .IsUnique();
+
+                    b.ToTable("SolarSummaries");
+                });
+
             modelBuilder.Entity("SolarRoofAI.Api.Domain.RoofSegment", b =>
                 {
                     b.HasOne("SolarRoofAI.Api.Domain.Analysis", "Analysis")
@@ -86,9 +153,20 @@ namespace SolarRoofAI.Api.Migrations
                     b.Navigation("Analysis");
                 });
 
+            modelBuilder.Entity("SolarRoofAI.Api.Domain.SolarSummary", b =>
+                {
+                    b.HasOne("SolarRoofAI.Api.Domain.Analysis", null)
+                        .WithOne("SolarSummary")
+                        .HasForeignKey("SolarRoofAI.Api.Domain.SolarSummary", "AnalysisId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SolarRoofAI.Api.Domain.Analysis", b =>
                 {
                     b.Navigation("RoofSegments");
+
+                    b.Navigation("SolarSummary");
                 });
 #pragma warning restore 612, 618
         }

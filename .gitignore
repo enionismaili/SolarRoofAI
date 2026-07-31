@@ -483,8 +483,9 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# Local imagery store (dev fallback kur R2 s' osht konfiguruar)
-Storage/
+# Local imagery store (dev fallback kur R2 s'osht konfiguruar).
+# Anchored: nje 'Storage/' i pa-ankoruar perputhet edhe me Services/Storage/.
+/SolarRoofAI.Api/Storage/
 
 # Test project build output
 [Bb]in/

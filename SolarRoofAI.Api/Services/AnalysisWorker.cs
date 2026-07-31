@@ -1,12 +1,15 @@
 using Microsoft.EntityFrameworkCore;
 using SolarRoofAI.Api.Domain;
 using SolarRoofAI.Api.Persistence;
+using SolarRoofAI.Api.Services.Storage;
 
 namespace SolarRoofAI.Api.Services;
 
 public sealed class AnalysisWorker(
     IAnalysisQueue queue,
     IServiceScopeFactory scopeFactory,
+    IImageryStore imageryStore,
+    IAnalysisEventHub events,
     ILogger<AnalysisWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -34,9 +37,12 @@ public sealed class AnalysisWorker(
 
                 //1 tranzicion: pending -> processing
                 var movedToProcessing = await db.Analyses
-                    .Where(a => a.Id == analysisId && a.Status == "Pending")
+                    .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Pending)
                     .ExecuteUpdateAsync(s => s
-                        .SetProperty(x => x.Status, "Processing")
+                        .SetProperty(x => x.Status, AnalysisStatus.Processing)
+                        .SetProperty(x => x.StartedAtUtc, DateTime.UtcNow)
+                        .SetProperty(x => x.CompletedAtUtc, (DateTime?)null)
+                        .SetProperty(x => x.FailedAtUtc, (DateTime?)null)
                         .SetProperty(x => x.FailureReason, (string?)null),
                         stoppingToken);
 
@@ -46,6 +52,8 @@ public sealed class AnalysisWorker(
                     logger.LogWarning("Analysis {AnalysisId} is not in Pending status, so it will be skipped.", analysisId);
                     continue;
                 }
+
+                Publish(analysisId, "processing", "Analiza filloi.", 10);
 
                 //2. merre analizen mas tranzicionit (NO TRACKING, qe mos me pas problem n'SaveChanges)
                 var analysis = await db.Analyses
@@ -58,31 +66,98 @@ public sealed class AnalysisWorker(
                     continue;
                 }
 
-                //3. procesimi i analizave (me shtu segmende n'tracked entities)
+                //3. procesimi i analizave (me shtu segmente n'tracked entities)
+                Publish(analysisId, "progress", "Po detektohen segmentet e catise.", 40);
                 await processor.ProcessAnalysisAsync(analysis, stoppingToken);
 
-                //3.1 ruaj segmentet e gjeneruara (vetëm inserts), pa prekur Analysis entity
-                var segments = analysis.RoofSegments ?? new List<RoofSegment>();
-                foreach (var s in segments)
+                //3.1 ngarko imagery ne object store, ne DB ruhet veq key-i
+                if (analysis.ImageryBytes is null || analysis.ImageryBytes.Length == 0)
+                    throw new InvalidOperationException("Imagery provider returned empty bytes.");
+
+                if (string.IsNullOrWhiteSpace(analysis.ImageryContentType))
+                    analysis.ImageryContentType = "application/octet-stream";
+
+                // Upload PARA transaksionit. Nese tx-i bon rollback, mbetet ni objekt orphan ne R2,
+                // qe osht ma mire se ni rresht ne DB qe pikon te nje objekt qe s'ekziston.
+                // Key-i osht deterministik, keshtu qe retry-t e mbishkruajne — s'shumohen orphans.
+                Publish(analysisId, "progress", "Po ruhet imagery.", 70);
+
+                var imageryObjectKey = await imageryStore.PutAsync(
+                    analysisId, analysis.ImageryBytes, analysis.ImageryContentType!, stoppingToken);
+
+                // DB writes + status completion duhet me kon atomic, po MySqlRetryingExecutionStrategy duhet me kon aktiv
+                // user transactions inside the execution strategy.
+                var strategy = db.Database.CreateExecutionStrategy();
+                await strategy.ExecuteAsync(async () =>
                 {
-                    s.AnalysisId = analysisId;
-                }
+                    await using var tx = await db.Database.BeginTransactionAsync(stoppingToken);
 
-                if (segments.Count > 0)
-                    db.RoofSegments.AddRange(segments);
+                    var imageryUpdated = await db.Analyses
+                        .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(x => x.ImageryObjectKey, imageryObjectKey)
+                            .SetProperty(x => x.ImageryContentType, analysis.ImageryContentType)
+                            .SetProperty(x => x.ImagerySource, analysis.ImagerySource)
+                            .SetProperty(x => x.ImageryAttribution, analysis.ImageryAttribution)
+                            .SetProperty(x => x.ImageryCapturedAtUtc, analysis.ImageryCapturedAtUtc),
+                            stoppingToken);
 
-                await db.SaveChangesAsync(stoppingToken);
+                    if (imageryUpdated == 0)
+                    {
+                        logger.LogWarning("Imagery for Analysis {AnalysisId} was not persisted (status changed).", analysisId);
+                        await tx.RollbackAsync(stoppingToken);
+                        return;
+                    }
 
-                //4. shkruje si completed VEQ NESE osht hala n'procesim (atomic, pa concurrency surprises)
-                var movedToCompleted = await db.Analyses
-                    .Where(a => a.Id == analysisId && a.Status == "Processing")
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(x => x.Status, "Completed")
-                        .SetProperty(x => x.FailureReason, (string?)null),
-                        stoppingToken);
+                    // duhet me u siguru qe retries jon t'sigurta, kshtu qe fshije naj output paraprak nese para se me e shtu njo t'ri
+                    await db.RoofSegments
+                        .Where(s => s.AnalysisId == analysisId)
+                        .ExecuteDeleteAsync(stoppingToken);
 
-                if (movedToCompleted == 0)
-                    logger.LogWarning("Analysis {AnalysisId} could not be marked Completed (status changed).", analysisId);
+                    await db.SolarSummaries
+                        .Where(s => s.AnalysisId == analysisId)
+                        .ExecuteDeleteAsync(stoppingToken);
+
+                    //3.2 ruj segmentet e gjeneruara (veq inserts), pa e prek Analysis entity
+                    var segments = analysis.RoofSegments ?? new List<RoofSegment>();
+                    foreach (var s in segments)
+                    {
+                        s.AnalysisId = analysisId;
+                    }
+
+                    if (segments.Count > 0)
+                        db.RoofSegments.AddRange(segments);
+
+                    if (analysis.SolarSummary is not null)
+                    {
+                        analysis.SolarSummary.AnalysisId = analysisId;
+                        db.SolarSummaries.Add(analysis.SolarSummary);
+                    }
+
+                    await db.SaveChangesAsync(stoppingToken);
+
+                    //4. shkruje si completed VEQ NESE osht hala n'procesim (atomic, pa concurrency surprises)
+                    var movedToCompleted = await db.Analyses
+                        .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(x => x.Status, AnalysisStatus.Completed)
+                            .SetProperty(x => x.CompletedAtUtc, DateTime.UtcNow)
+                            .SetProperty(x => x.FailedAtUtc, (DateTime?)null)
+                            .SetProperty(x => x.FailureReason, (string?)null),
+                            stoppingToken);
+
+                    if (movedToCompleted == 0)
+                    {
+                        logger.LogWarning("Analysis {AnalysisId} could not be marked Completed (status changed).", analysisId);
+                        await tx.RollbackAsync(stoppingToken);
+                        return;
+                    }
+
+                    await tx.CommitAsync(stoppingToken);
+
+                    Publish(analysisId, "completed", "Analiza perfundoi me sukses.", 100);
+                    events.Complete(analysisId);
+                });
             }
             catch (Exception ex)
             {
@@ -99,16 +174,29 @@ public sealed class AnalysisWorker(
                         reason = reason[..800]; //shfaqe si error veq me 800 karaktere
 
                     await db.Analyses
-                        .Where(a => a.Id == analysisId && a.Status == "Processing")
+                        .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing)
                         .ExecuteUpdateAsync(s => s
-                            .SetProperty(x => x.Status, "Failed")
+                            .SetProperty(x => x.Status, AnalysisStatus.Failed)
+                            .SetProperty(x => x.FailedAtUtc, DateTime.UtcNow)
+                            .SetProperty(x => x.CompletedAtUtc, (DateTime?)null)
                             .SetProperty(x => x.FailureReason, reason),
-                            stoppingToken);                
+                            stoppingToken);
+
+                    Publish(analysisId, "failed", reason, null);
                 }
                 catch { /* veq injoroje */ }
+                finally
+                {
+                    // Mbylle stream-in edhe nese shkrimi n'DB deshtoi — perndryshe
+                    // klienti SSE rri i varur pa marr kurre nje event mbyllje.
+                    events.Complete(analysisId);
+                }
             }
         }
 
         logger.LogInformation("AnalysisWorker stopped.");
     }
+
+    private void Publish(Guid analysisId, string type, string message, int? progressPercent) =>
+        events.Publish(analysisId, new AnalysisProgressEvent(type, message, progressPercent, DateTime.UtcNow));
 }

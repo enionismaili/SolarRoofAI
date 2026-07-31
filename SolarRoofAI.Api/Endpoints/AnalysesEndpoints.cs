@@ -1,8 +1,11 @@
+using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using SolarRoofAI.Api.Persistence;
 using SolarRoofAI.Api.Contracts;
 using SolarRoofAI.Api.Domain;
 using SolarRoofAI.Api.Services;
+using SolarRoofAI.Api.Services.Storage;
+using System.Text.Json;
 
 namespace SolarRoofAI.Api.Endpoints;
 
@@ -15,15 +18,20 @@ public static class AnalysesEndpoints
         group.MapPost("/", Create);
         group.MapGet("/", List);
         group.MapGet("/{id:guid}", GetById);
+        group.MapGet("/{id:guid}/imagery", GetImagery);
         group.MapPut("/{id:guid}/status", UpdateStatus);
         group.MapPost("/{id:guid}/segments", ReplaceSegments);
         group.MapDelete("/{id:guid}", Delete);
         group.MapPost("/{id:guid}/retry", Retry);
+        group.MapPost("/{id:guid}/recalculate-solar", RecalculateSolar);
+        group.MapGet("/{id:guid}/imagery/meta", GetImageryMeta);
+        group.MapGet("/{id:guid}/status", GetStatus);
+        group.MapGet("/{id:guid}/events", GetEvents);
 
         return app;
     }
 
-    static async Task<IResult> Create(CreateAnalysisRequest request, SolarRoofDbContext dbContext, IAnalysisQueue queue)
+    internal static async Task<IResult> Create(CreateAnalysisRequest request, SolarRoofDbContext dbContext, IAnalysisQueue queue)
     {
         if(request.Latitude is < -90 or > 90)
             return Results.BadRequest("Latitude duhet të jetë në intervaln [-90, 90].");
@@ -35,7 +43,7 @@ public static class AnalysesEndpoints
         {
             Latitude = request.Latitude,
             Longitude = request.Longitude,
-            Status = "Pending"
+            Status = AnalysisStatus.Pending
         };
 
         dbContext.Analyses.Add(analysis);
@@ -50,12 +58,13 @@ public static class AnalysesEndpoints
             analysis.CreatedAtUtc,
             analysis.Status,
             analysis.FailureReason,
+            null,
             new List<RoofSegmentDto>()
         );
 
         return Results.Created($"/api/analyses/{analysis.Id}", dto);
     }
-    static async Task<IResult> List(SolarRoofDbContext dbContext)
+    internal static async Task<IResult> List(SolarRoofDbContext dbContext)
     {
         var items = await dbContext.Analyses
             .AsNoTracking()
@@ -72,31 +81,50 @@ public static class AnalysesEndpoints
             .ToListAsync();
         return Results.Ok(items);
     }
-    static async Task<IResult> GetById(Guid id, SolarRoofDbContext dbContext)
+    internal static async Task<IResult> GetById(Guid id, SolarRoofDbContext dbContext)
     {
         var analysis = await dbContext.Analyses
             .AsNoTracking()
             .Include(a => a.RoofSegments)
+            .Include(a => a.SolarSummary)
             .FirstOrDefaultAsync(a => a.Id == id);
 
         if (analysis is null)
             return Results.NotFound();
 
-        var dto = new AnalysisDetailsDto (
-        
+        var segments = analysis.RoofSegments
+            .Select(rs => new RoofSegmentDto(rs.Id, rs.GeoJson, rs.AreaM2, rs.Confidence))
+            .ToList();
+
+        var dto = new AnalysisDetailsDto(
             analysis.Id,
             analysis.Latitude,
             analysis.Longitude,
             analysis.CreatedAtUtc,
             analysis.Status,
             analysis.FailureReason,
-            analysis.RoofSegments
-            .Select(rs => new RoofSegmentDto(rs.Id, rs.GeoJson, rs.AreaM2, rs.Confidence))
-            .ToList()
-        );      
+            null,
+            segments
+        );
+
+        if (analysis.SolarSummary is not null)
+        {
+            dto = dto with
+            {
+                SolarSummary = new SolarSummaryDto(
+                    analysis.SolarSummary.Id,
+                    analysis.SolarSummary.AnalysisId,
+                    analysis.SolarSummary.EstimatedKwhPerYear,
+                    analysis.SolarSummary.PeakSunHoursPerDay,
+                    analysis.SolarSummary.EstimatedPanelsFit,
+                    analysis.SolarSummary.EstimatedSystemKw,
+                    analysis.SolarSummary.Provider
+                )
+            };
+        }      
         return Results.Ok(dto);
     }
-    static async Task<IResult> UpdateStatus(Guid id, UpdateAnalysisStatusRequest request, SolarRoofDbContext dbContext)
+    internal static async Task<IResult> UpdateStatus(Guid id, UpdateAnalysisStatusRequest request, SolarRoofDbContext dbContext)
     {
         if(string.IsNullOrWhiteSpace(request.Status))
             return Results.BadRequest("Status nuk duhet të jetë bosh.");
@@ -104,13 +132,13 @@ public static class AnalysesEndpoints
         var analysis = await dbContext.Analyses.FirstOrDefaultAsync(a => a.Id == id);
         if (analysis is null)
             return Results.NotFound();
-        
+
         analysis.Status = request.Status.Trim();
         await dbContext.SaveChangesAsync();
 
         return Results.NoContent();
     }
-    static async Task<IResult> ReplaceSegments(Guid id, UpsertRoofSegmentsRequest request, SolarRoofDbContext dbContext)
+    internal static async Task<IResult> ReplaceSegments(Guid id, UpsertRoofSegmentsRequest request, SolarRoofDbContext dbContext)
     {
         var analysis = await dbContext.Analyses.FirstOrDefaultAsync(a => a.Id == id);
         if (analysis is null)
@@ -133,41 +161,55 @@ public static class AnalysesEndpoints
             Confidence = rs.Confidence
         }).ToList();
 
+        if (segments.Count > 0)
+            dbContext.RoofSegments.AddRange(segments);
+
         if(segments.Count > 0)
-            analysis.Status = "Completed";
+            analysis.Status = AnalysisStatus.Completed;
+            analysis.StartedAtUtc ??= DateTime.UtcNow;
+            analysis.CompletedAtUtc = DateTime.UtcNow;
+            analysis.FailedAtUtc = null;
+            analysis.FailureReason = null;
 
         await dbContext.SaveChangesAsync();
-        return Results.NoContent();       
-            
+        return Results.NoContent();
     }
-    static async Task<IResult> Delete(Guid id, SolarRoofDbContext dbContext)
+    internal static async Task<IResult> Delete(Guid id, SolarRoofDbContext dbContext, IImageryStore imageryStore, CancellationToken ct)
     {
-        var analysis = await dbContext.Analyses.FirstOrDefaultAsync(a => a.Id == id);
+        var analysis = await dbContext.Analyses.FirstOrDefaultAsync(a => a.Id == id, ct);
         if( analysis is null)
             return Results.NotFound();
 
         var segments = await dbContext.RoofSegments
             .Where(rs => rs.AnalysisId == id)
-            .ToListAsync();
-        
+            .ToListAsync(ct);
+
         if(segments.Count > 0)
             dbContext.RoofSegments.RemoveRange(segments);
 
+        var objectKey = analysis.ImageryObjectKey;
+
         dbContext.Analyses.Remove(analysis);
-        await dbContext.SaveChangesAsync();
+        await dbContext.SaveChangesAsync(ct);
+
+        // Fshije objektin mas DB-se: nese kjo deshton, mbetet orphan ne storage,
+        // s'mbetet rresht ne DB qe pikon te ni objekt te fshire.
+        if (!string.IsNullOrWhiteSpace(objectKey))
+            await imageryStore.DeleteAsync(objectKey, ct);
+
         return Results.NoContent();
     }
 
-    static async Task<IResult> Retry(Guid id, SolarRoofDbContext dbContext, IAnalysisQueue queue)
+    internal static async Task<IResult> Retry(Guid id, SolarRoofDbContext dbContext, IAnalysisQueue queue)
     {
         var analysis = await dbContext.Analyses.FirstOrDefaultAsync(a => a.Id == id);
         if (analysis is null)
             return Results.NotFound();
         
-        if(analysis.Status == "Processing")
+        if(analysis.Status == AnalysisStatus.Processing)
             return Results.BadRequest("Analiza eshte 'Processing', nuk mund te provohet prape.");
 
-        if (analysis.Status != "Failed")
+        if (analysis.Status != AnalysisStatus.Failed)
             return Results.BadRequest("Retry lejohet vetem kur statusi i analizes eshte 'Failed'.");
 
         //nese ka mbet naj segment n'gjysme, fshije komplet
@@ -178,11 +220,184 @@ public static class AnalysesEndpoints
         if (segments.Count > 0)
             dbContext.RoofSegments.RemoveRange(segments);
 
-        analysis.Status = "Pending";
+        analysis.Status = AnalysisStatus.Pending;
         analysis.FailureReason = null;
         await dbContext.SaveChangesAsync();
         await queue.EnqueueAsync(analysis.Id);
 
-        return Results.Accepted($"/api/analyses/{analysis.Id}", new { analysis.Id, status = "Pending" });
+        return Results.Accepted($"/api/analyses/{analysis.Id}", new { analysis.Id, analysis.Status });
     }
+
+    internal static async Task<IResult> GetImagery(Guid id, SolarRoofDbContext dbContext, IImageryStore imageryStore, CancellationToken ct)
+    {
+        // Veq key-i + content type — pa e terhek BLOB-in e vjeter pa nevoje.
+        var analysis = await dbContext.Analyses
+            .AsNoTracking()
+            .Where(a => a.Id == id)
+            .Select(a => new { a.ImageryObjectKey, a.ImageryContentType })
+            .FirstOrDefaultAsync(ct);
+
+        if (analysis is null)
+            return Results.NotFound();
+
+        if (!string.IsNullOrWhiteSpace(analysis.ImageryObjectKey))
+        {
+            var stored = await imageryStore.GetAsync(analysis.ImageryObjectKey, ct);
+
+            if (stored is null)
+                return Results.NotFound("Imagery object nuk u gjet ne storage.");
+
+            return Results.Stream(stored.Content, stored.ContentType);
+        }
+
+        // LEGACY: rreshtat e shkruar para kalimit ne R2 e kane imazhin si BLOB ne DB.
+        var legacyBytes = await dbContext.Analyses
+            .AsNoTracking()
+            .Where(a => a.Id == id)
+            .Select(a => a.ImageryBytes)
+            .FirstOrDefaultAsync(ct);
+
+        if (legacyBytes is null || legacyBytes.Length == 0)
+            return Results.NotFound("Imagery nuk është ruajtur për këtë analizë.");
+
+        return Results.File(legacyBytes, analysis.ImageryContentType ?? "application/octet-stream");
+    }
+
+    internal static async Task<IResult> RecalculateSolar(Guid id, SolarRoofDbContext dbContext, SolarRoofAI.Api.Services.Solar.ISolarProvider solarProvider, CancellationToken ct)
+    {
+        var analysis = await dbContext.Analyses
+            .Include(a => a.RoofSegments)
+            .Include(a => a.SolarSummary)
+            .FirstOrDefaultAsync(a => a.Id == id, ct);
+
+        if (analysis is null)
+            return Results.NotFound();
+
+        // siperfaqja totale nga segmentet ne databaze
+        var totalRoofAreaM2 = analysis.RoofSegments.Sum(s => s.AreaM2);
+
+        // peak sun hours merret prej solarProvider (per momentin osht fake), po llogaritja tjeter osht heuristic
+        var baseSolar = await solarProvider.EstimateAsync(analysis.Latitude, analysis.Longitude, ct);
+        var peakSunHours = baseSolar.PeakSunHoursPerDay;
+
+        // ---- Heuristic specs (MVP defaults) ----
+        const int panelWatt = 435;
+        const double panelWidthM = 1.134;
+        const double panelHeightM = 1.762;
+
+        const double systemLossesPercent = 14.0; // PVWatts default
+        const double usableAreaFactor = 0.85;
+
+        var usableAreaM2 = Math.Max(0, totalRoofAreaM2) * usableAreaFactor;
+        var panelAreaM2 = panelWidthM * panelHeightM;
+
+        var panels = panelAreaM2 <= 0 ? 0 : (int)Math.Floor(usableAreaM2 / panelAreaM2);
+        var systemKw = panels * (panelWatt / 1000.0);
+
+        var pr = Math.Max(0, 1.0 - (systemLossesPercent / 100.0));
+        var estimatedKwhPerYear = systemKw * peakSunHours * 365.0 * pr;
+
+        // upsert SolarSummary
+        analysis.SolarSummary ??= new SolarRoofAI.Api.Domain.SolarSummary
+        {
+            AnalysisId = analysis.Id
+        };
+
+        analysis.SolarSummary.EstimatedPanelsFit = panels;
+        analysis.SolarSummary.EstimatedSystemKw = Math.Round(systemKw, 2);
+        analysis.SolarSummary.PeakSunHoursPerDay = peakSunHours;
+        analysis.SolarSummary.EstimatedKwhPerYear = Math.Round(estimatedKwhPerYear, 0);
+        analysis.SolarSummary.Provider = "fake-heuristic";
+
+        await dbContext.SaveChangesAsync(ct);
+
+        // ktheje komplet analysis dto (qe me i pa edhe segments + solarSummary)
+        var segments = analysis.RoofSegments
+            .Select(rs => new RoofSegmentDto(rs.Id, rs.GeoJson, rs.AreaM2, rs.Confidence))
+            .ToList();
+
+        var dto = new AnalysisDetailsDto(
+            analysis.Id,
+            analysis.Latitude,
+            analysis.Longitude,
+            analysis.CreatedAtUtc,
+            analysis.Status,
+            analysis.FailureReason,
+            new SolarSummaryDto(
+                analysis.SolarSummary.Id,
+                analysis.SolarSummary.AnalysisId,
+                analysis.SolarSummary.EstimatedKwhPerYear,
+                analysis.SolarSummary.PeakSunHoursPerDay,
+                analysis.SolarSummary.EstimatedPanelsFit,
+                analysis.SolarSummary.EstimatedSystemKw,
+                analysis.SolarSummary.Provider
+            ),
+            segments
+        );
+
+        return Results.Ok(dto);
+    }
+
+    internal static async Task<IResult> GetImageryMeta(Guid id, SolarRoofDbContext dbContext, SolarRoofAI.Api.Services.Imagery.IImageryProvider imagery, CancellationToken ct)
+    {
+        var analysis = await dbContext.Analyses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == id, ct);
+
+        if (analysis is null)
+            return Results.NotFound();
+
+        var meta = await imagery.GetRoofImageryMetaAsync(
+            new SolarRoofAI.Api.Services.Imagery.ImageryRequest(analysis.Latitude, analysis.Longitude),
+            ct);
+
+        return Results.Ok(new ImageryMetaDto(
+            meta.HasImagery,
+            meta.ContentType,
+            meta.Source,
+            meta.CapturedAtUtc
+        ));
+    }
+
+    internal static async Task<IResult> GetStatus(Guid id, SolarRoofDbContext dbContext)
+    {
+        var a = await dbContext.Analyses
+            .AsNoTracking()
+            .Where(x => x.Id == id)
+            .Select(x => new AnalysisStatusDto(
+                x.Id,
+                x.Status,
+                x.CreatedAtUtc,
+                x.StartedAtUtc,
+                x.CompletedAtUtc,
+                x.FailedAtUtc,
+                x.FailureReason
+            ))
+            .FirstOrDefaultAsync();
+
+        return a is null ? Results.NotFound() : Results.Ok(a);
+    }
+
+
+    internal static async Task GetEvents(HttpContext ctx, Guid id, IAnalysisEventHub hub, CancellationToken ct)
+    {
+        ctx.Response.Headers["Content-Type"] = "text/event-stream";
+        ctx.Response.Headers["Cache-Control"] = "no-cache";
+        ctx.Response.Headers["Connection"] = "keep-alive";
+
+        await ctx.Response.Body.FlushAsync(ct);
+
+        var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+        await foreach (var ev in hub.Subscribe(id, ct))
+        {
+            var json = JsonSerializer.Serialize(ev, jsonOptions);
+
+            // SSE format
+            await ctx.Response.WriteAsync($"event: {ev.Type}\n", ct);
+            await ctx.Response.WriteAsync($"data: {json}\n\n", ct);
+            await ctx.Response.Body.FlushAsync(ct);
+        }
+    }
+    
 }
