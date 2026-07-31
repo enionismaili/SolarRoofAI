@@ -43,7 +43,7 @@ public sealed class PvgisSolarProvider(
         if (cache.TryGetValue<SolarResource>(key, out var cached) && cached is not null)
             return cached;
 
-        var resource = await FetchAsync(latitude, longitude, userSupplied, tiltDeg, aspectDeg, ct);
+        var resource = await FetchWithRetryAsync(latitude, longitude, userSupplied, tiltDeg, aspectDeg, ct);
 
         // Veq sukseset ruhen ne cache — nje deshtim rrjeti s'guxon me u ngri per 30 dite.
         if (resource is not null)
@@ -52,7 +52,57 @@ public sealed class PvgisSolarProvider(
         return resource;
     }
 
-    private async Task<SolarResource?> FetchAsync(
+    /// Sa here u provua; e dyta thote nese ia vlen me provu perseri.
+    private readonly record struct Attempt(SolarResource? Resource, bool Transient, TimeSpan? RetryAfter)
+    {
+        public static readonly Attempt Permanent = new(null, false, null);
+        public static Attempt Retry(TimeSpan? after = null) => new(null, true, after);
+        public static Attempt Ok(SolarResource r) => new(r, false, null);
+    }
+
+    /// Retry i kontrolluar §4.2: backoff eksponencial, veq per deshtime kalimtare,
+    /// edhe duke respektuar Retry-After kur PVGIS-i e dergon.
+    private async Task<SolarResource?> FetchWithRetryAsync(
+        double latitude, double longitude,
+        bool userSupplied, double tiltDeg, double aspectDeg,
+        CancellationToken ct)
+    {
+        var maxAttempts = Math.Max(1, _opt.MaxAttempts);
+
+        for (var attempt = 1; ; attempt++)
+        {
+            var result = await AttemptAsync(latitude, longitude, userSupplied, tiltDeg, aspectDeg, ct);
+
+            if (result.Resource is not null) return result.Resource;
+
+            if (!result.Transient || attempt >= maxAttempts)
+            {
+                if (result.Transient)
+                {
+                    logger.LogWarning(
+                        "PVGIS deshtoi pas {Attempts} provash per ({Lat},{Lon}); po perdoret fallback-u.",
+                        maxAttempts, latitude, longitude);
+                }
+
+                return null;
+            }
+
+            var delay = result.RetryAfter ?? TimeSpan.FromMilliseconds(
+                Math.Max(0, _opt.RetryBaseDelayMs) * Math.Pow(2, attempt - 1));
+
+            var cap = TimeSpan.FromSeconds(Math.Max(1, _opt.MaxRetryDelaySeconds));
+            if (delay > cap) delay = cap;
+
+            logger.LogInformation(
+                "PVGIS: provë {Attempt}/{Max} deshtoi per ({Lat},{Lon}); prit {Delay}ms.",
+                attempt, maxAttempts, latitude, longitude, (int)delay.TotalMilliseconds);
+
+            if (delay > TimeSpan.Zero)
+                await Task.Delay(delay, ct);
+        }
+    }
+
+    private async Task<Attempt> AttemptAsync(
         double latitude, double longitude,
         bool userSupplied, double tiltDeg, double aspectDeg,
         CancellationToken ct)
@@ -87,10 +137,15 @@ public sealed class PvgisSolarProvider(
 
             if (!response.IsSuccessStatusCode)
             {
+                var transient = IsTransient(response.StatusCode);
+
                 logger.LogWarning(
-                    "PVGIS ktheu {StatusCode} per ({Lat},{Lon}); po perdoret fallback-u.",
-                    (int)response.StatusCode, latitude, longitude);
-                return null;
+                    "PVGIS ktheu {StatusCode} per ({Lat},{Lon}) (kalimtar: {Transient}).",
+                    (int)response.StatusCode, latitude, longitude, transient);
+
+                return transient
+                    ? Attempt.Retry(RetryAfter(response))
+                    : Attempt.Permanent;
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
@@ -102,7 +157,7 @@ public sealed class PvgisSolarProvider(
             {
                 logger.LogWarning("Pergjigja e PVGIS s'kishte outputs.totals.fixed per ({Lat},{Lon}).",
                     latitude, longitude);
-                return null;
+                return Attempt.Permanent;
             }
 
             // H(i)_d = rrezatimi ditor ne planin e pjerret; E_y = prodhimi vjetor per kWp.
@@ -110,7 +165,7 @@ public sealed class PvgisSolarProvider(
                 !TryGetDouble(fixedTotals, "E_y", out var specificYield))
             {
                 logger.LogWarning("PVGIS s'ktheu H(i)_d ose E_y per ({Lat},{Lon}).", latitude, longitude);
-                return null;
+                return Attempt.Permanent;
             }
 
             if (peakSunHours <= 0 || specificYield <= 0)
@@ -118,7 +173,7 @@ public sealed class PvgisSolarProvider(
                 logger.LogWarning(
                     "PVGIS ktheu vlera jo-pozitive per ({Lat},{Lon}): H(i)_d={Psh}, E_y={Yield}.",
                     latitude, longitude, peakSunHours, specificYield);
-                return null;
+                return Attempt.Permanent;
             }
 
             // Kendet qe PVGIS i ka perdorur — te skenarit, jo te catise.
@@ -148,8 +203,8 @@ public sealed class PvgisSolarProvider(
                 "{Psh} kWh/m²/dite, {Yield} kWh/vit per kWp.",
                 latitude, longitude, scenario, tilt, aspect, peakSunHours, specificYield);
 
-            return new SolarResource(
-                peakSunHours, specificYield, "pvgis", scenario, tilt, aspect);
+            return Attempt.Ok(new SolarResource(
+                peakSunHours, specificYield, "pvgis", scenario, tilt, aspect));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -157,16 +212,44 @@ public sealed class PvgisSolarProvider(
         }
         catch (OperationCanceledException)
         {
+            // Timeout i kesaj prove — ia vlen me provu perseri.
             logger.LogWarning("PVGIS bani timeout pas {Seconds}s per ({Lat},{Lon}).",
                 _opt.TimeoutSeconds, latitude, longitude);
-            return null;
+            return Attempt.Retry();
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+        catch (HttpRequestException ex)
         {
-            logger.LogWarning(ex, "Thirrja e PVGIS deshtoi per ({Lat},{Lon}); po perdoret fallback-u.",
-                latitude, longitude);
-            return null;
+            logger.LogWarning(ex, "Thirrja e PVGIS deshtoi per ({Lat},{Lon}).", latitude, longitude);
+            return Attempt.Retry();
         }
+        catch (JsonException ex)
+        {
+            // Nje pergjigje e paperpunueshme s'ndreqet me nje provë te dyte.
+            logger.LogWarning(ex, "PVGIS ktheu JSON te pavlefshem per ({Lat},{Lon}).", latitude, longitude);
+            return Attempt.Permanent;
+        }
+    }
+
+    /// 429 edhe 5xx jane kalimtare; 408 po ashtu. Cdo 4xx tjeter osht gabim yni.
+    private static bool IsTransient(System.Net.HttpStatusCode code) =>
+        (int)code >= 500 ||
+        code is System.Net.HttpStatusCode.TooManyRequests
+             or System.Net.HttpStatusCode.RequestTimeout;
+
+    private static TimeSpan? RetryAfter(HttpResponseMessage response)
+    {
+        var h = response.Headers.RetryAfter;
+        if (h is null) return null;
+
+        if (h.Delta is { } delta) return delta;
+
+        if (h.Date is { } date)
+        {
+            var wait = date - DateTimeOffset.UtcNow;
+            if (wait > TimeSpan.Zero) return wait;
+        }
+
+        return null;
     }
 
     private static bool TryGetDouble(JsonElement element, string property, out double value)

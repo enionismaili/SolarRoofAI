@@ -19,6 +19,17 @@ public sealed class PvgisOptions
     /// keshtu qe cache-i mundet me kon i gjate. 30 dite.
     public int CacheHours { get; set; } = 720;
 
+    /// Sa here provohet nje kerkese perpara se te dorezohemi. 1 = pa retry.
+    public int MaxAttempts { get; set; } = 3;
+
+    /// Baza e backoff-it eksponencial: 500ms, 1000ms, 2000ms ...
+    /// Vendose 0 ne teste.
+    public int RetryBaseDelayMs { get; set; } = 500;
+
+    /// Kufi mbi Retry-After qe e dergon serveri, qe nje header i cuditshem
+    /// te mos e mbaje worker-in peng.
+    public int MaxRetryDelaySeconds { get; set; } = 10;
+
     /// Sa dhjetore te koordinatave hyjne ne cache key. 3 dhjetore ≈ 110 m,
     /// ma imet se kaq rrezatimi s'ndryshon.
     public int CacheKeyDecimals { get; set; } = 3;

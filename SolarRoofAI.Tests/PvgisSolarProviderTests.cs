@@ -21,21 +21,39 @@ public class PvgisSolarProviderTests
     }
     """;
 
-    private sealed class StubHandler(HttpStatusCode status, string body) : HttpMessageHandler
+    private sealed class StubHandler : HttpMessageHandler
     {
+        private readonly (HttpStatusCode Status, string Body)[] _responses;
+
+        public StubHandler(HttpStatusCode status, string body)
+            : this([(status, body)]) { }
+
+        /// Pergjigjet kthehen me radhe; e fundit perseritet.
+        public StubHandler((HttpStatusCode Status, string Body)[] responses)
+            => _responses = responses;
+
         public int CallCount { get; private set; }
         public Uri? LastRequestUri { get; private set; }
+        public TimeSpan? RetryAfter { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            var i = Math.Min(CallCount, _responses.Length - 1);
             CallCount++;
             LastRequestUri = request.RequestUri;
 
-            return Task.FromResult(new HttpResponseMessage(status)
+            var (status, body) = _responses[i];
+
+            var response = new HttpResponseMessage(status)
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json")
-            });
+            };
+
+            if (RetryAfter is { } ra)
+                response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(ra);
+
+            return Task.FromResult(response);
         }
     }
 
@@ -44,7 +62,8 @@ public class PvgisSolarProviderTests
         SolarEstimationOptions? solar = null,
         PvgisOptions? pvgis = null)
     {
-        var options = pvgis ?? new PvgisOptions();
+        // Pa vonesa ne teste; retry-t testohen me numer thirrjesh, jo me kohe.
+        var options = pvgis ?? new PvgisOptions { RetryBaseDelayMs = 0 };
 
         var http = new HttpClient(handler) { BaseAddress = new Uri(options.BaseUrl) };
 
@@ -141,6 +160,111 @@ public class PvgisSolarProviderTests
         Assert.Null(result);
     }
 
+    // ---- Retry (§4.2, §13) ----
+
+    /// Nje 429 s'guxon me e humb rezultatin: provohet perseri.
+    [Fact]
+    public async Task RetriesAfterTooManyRequests()
+    {
+        var handler = new StubHandler(
+        [
+            (HttpStatusCode.TooManyRequests, "ngadale"),
+            (HttpStatusCode.OK, PristinaResponse)
+        ]);
+
+        var result = await Create(handler).GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
+
+        Assert.NotNull(result);
+        Assert.Equal(2, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task RetriesAfterServerError()
+    {
+        var handler = new StubHandler(
+        [
+            (HttpStatusCode.BadGateway, "s'osht mire"),
+            (HttpStatusCode.OK, PristinaResponse)
+        ]);
+
+        var result = await Create(handler).GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
+
+        Assert.NotNull(result);
+        Assert.Equal(2, handler.CallCount);
+    }
+
+    /// Nje kerkese e gabuar prej nesh s'ndreqet duke e perseritur.
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task DoesNotRetryClientErrors(HttpStatusCode status)
+    {
+        var handler = new StubHandler(status, "gabim");
+
+        await Create(handler).GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
+
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task GivesUpAfterMaxAttempts()
+    {
+        var handler = new StubHandler(HttpStatusCode.ServiceUnavailable, "poshte");
+        var opt = new PvgisOptions { RetryBaseDelayMs = 0, MaxAttempts = 3 };
+
+        var result = await Create(handler, pvgis: opt).GetResourceAsync(
+            new SolarQuery(42.6629, 21.1655), default);
+
+        Assert.Null(result);
+        Assert.Equal(3, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task MaxAttemptsOfOneDisablesRetry()
+    {
+        var handler = new StubHandler(HttpStatusCode.ServiceUnavailable, "poshte");
+        var opt = new PvgisOptions { RetryBaseDelayMs = 0, MaxAttempts = 1 };
+
+        await Create(handler, pvgis: opt).GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
+
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    /// Retry-After respektohet, po i kapur nga MaxRetryDelaySeconds qe nje header
+    /// i cuditshem te mos e mbaje worker-in peng.
+    [Fact]
+    public async Task RetryAfterIsHonouredButCapped()
+    {
+        var handler = new StubHandler(
+        [
+            (HttpStatusCode.TooManyRequests, "ngadale"),
+            (HttpStatusCode.OK, PristinaResponse)
+        ])
+        { RetryAfter = TimeSpan.FromHours(1) };
+
+        var opt = new PvgisOptions { RetryBaseDelayMs = 0, MaxRetryDelaySeconds = 1 };
+
+        var started = DateTime.UtcNow;
+        var result = await Create(handler, pvgis: opt).GetResourceAsync(
+            new SolarQuery(42.6629, 21.1655), default);
+        var elapsed = DateTime.UtcNow - started;
+
+        Assert.NotNull(result);
+        Assert.Equal(2, handler.CallCount);
+        Assert.InRange(elapsed, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(5));
+    }
+
+    /// JSON i pavlefshem s'osht kalimtar — mos e bombardo serverin per kot.
+    [Fact]
+    public async Task DoesNotRetryMalformedJson()
+    {
+        var handler = new StubHandler(HttpStatusCode.OK, "not json at all");
+
+        await Create(handler).GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
+
+        Assert.Equal(1, handler.CallCount);
+    }
+
     [Theory]
     [InlineData("not json at all")]
     [InlineData("{}")]
@@ -172,12 +296,14 @@ public class PvgisSolarProviderTests
     [Fact]
     public async Task FailuresAreNotCached()
     {
+        var opt = new PvgisOptions { RetryBaseDelayMs = 0, MaxAttempts = 1 };
         var handler = new StubHandler(HttpStatusCode.InternalServerError, "gabim");
-        var provider = Create(handler);
+        var provider = Create(handler, pvgis: opt);
 
         await provider.GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
         await provider.GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
 
+        // Nje provë secila: po te ishte ruajtur ne cache, e dyta s'do te dilte fare.
         Assert.Equal(2, handler.CallCount);
     }
 }
