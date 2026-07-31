@@ -482,3 +482,10 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local imagery store (dev fallback kur R2 s' osht konfiguruar)
+Storage/
+
+# Test project build output
+[Bb]in/
+[Oo]bj/
