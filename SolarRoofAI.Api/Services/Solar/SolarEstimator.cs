@@ -4,10 +4,14 @@ namespace SolarRoofAI.Api.Services.Solar;
 
 public interface ISolarEstimator
 {
+    /// <param name="usableAreaM2">
+    /// Siperfaqja TASHME e perdorshme. UsableAreaFactor aplikohet nga thirresi,
+    /// kur ndertohet RoofModel — jo ketu, perndryshe numerohet dy here.
+    /// </param>
     /// <param name="resource">
     /// Prej ISolarProvider (lokacion-specifik). Nese osht null, perdoren vlerat e konfigurimit.
     /// </param>
-    SolarEstimate EstimateFromArea(double roofAreaM2, SolarResource? resource = null);
+    SolarEstimate EstimateFromArea(double usableAreaM2, SolarResource? resource = null);
 }
 
 /// I vetmi vend ku bahet llogaritja heuristike. Me pat dy kopje (ketu edhe inline
@@ -17,14 +21,14 @@ public sealed class SolarEstimator(IOptions<SolarEstimationOptions> options) : I
 {
     private readonly SolarEstimationOptions _opt = options.Value;
 
-    public SolarEstimate EstimateFromArea(double roofAreaM2, SolarResource? resource = null)
+    public SolarEstimate EstimateFromArea(double usableAreaM2, SolarResource? resource = null)
     {
         var peakSunHours = resource?.PeakSunHoursPerDay ?? _opt.PeakSunHoursPerDay;
 
         var panelAreaM2 = _opt.PanelWidthM * _opt.PanelHeightM;
-        var usableAreaM2 = Math.Max(0, roofAreaM2) * _opt.UsableAreaFactor;
+        var usable = Math.Max(0, usableAreaM2);
 
-        var panels = panelAreaM2 <= 0 ? 0 : (int)Math.Floor(usableAreaM2 / panelAreaM2);
+        var panels = panelAreaM2 <= 0 ? 0 : (int)Math.Floor(usable / panelAreaM2);
         var systemKw = panels * (_opt.PanelWatt / 1000.0);
 
         var specificYield = resource?.SpecificYieldKwhPerKwp;

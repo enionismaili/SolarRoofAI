@@ -307,7 +307,7 @@ public static class AnalysesEndpoints
         return Results.File(legacyBytes, analysis.ImageryContentType ?? "application/octet-stream");
     }
 
-    internal static async Task<IResult> RecalculateSolar(Guid id, SolarRoofDbContext dbContext, SolarRoofAI.Api.Services.Solar.ISolarProvider solarProvider, SolarRoofAI.Api.Services.Solar.ISolarEstimator solarEstimator, CancellationToken ct)
+    internal static async Task<IResult> RecalculateSolar(Guid id, SolarRoofDbContext dbContext, SolarRoofAI.Api.Services.Solar.ISolarProvider solarProvider, SolarRoofAI.Api.Services.Solar.ISolarEstimator solarEstimator, Microsoft.Extensions.Options.IOptions<SolarRoofAI.Api.Services.Solar.SolarEstimationOptions> solarOptions, CancellationToken ct)
     {
         var analysis = await dbContext.Analyses
             .Include(a => a.RoofSegments)
@@ -318,16 +318,18 @@ public static class AnalysesEndpoints
         if (analysis is null)
             return Results.NotFound();
 
-        // Segmentet e vizatuara prej perdoruesit kane perparesi mbi vleresimin
-        // e nxjerre; nese s'ka, perdoret siperfaqja e RoofModel.
-        var totalRoofAreaM2 = analysis.RoofSegments.Count > 0
-            ? analysis.RoofSegments.Sum(s => s.AreaM2)
+        // Segmentet e vizatuara prej perdoruesit kane perparesi mbi vleresimin e nxjerre.
+        // Ato jane siperfaqe catie, keshtu qe faktori i perdorshmerise aplikohet ketu;
+        // RoofModel.UsableAreaM2 e ka tashme te aplikuar.
+        var usableAreaM2 = analysis.RoofSegments.Count > 0
+            ? analysis.RoofSegments.Sum(s => s.AreaM2) *
+              Math.Clamp(solarOptions.Value.UsableAreaFactor, 0, 1)
             : analysis.RoofModel?.UsableAreaM2 ?? 0;
 
         // burimi diellor merret prej solarProvider; llogaritja tjeter osht e njejta
         // qe perdor edhe worker-i — nje kopje e vetme.
         var resource = await solarProvider.GetResourceAsync(analysis.Latitude, analysis.Longitude, ct);
-        var solar = solarEstimator.EstimateFromArea(totalRoofAreaM2, resource);
+        var solar = solarEstimator.EstimateFromArea(usableAreaM2, resource);
 
         // upsert SolarSummary
         analysis.SolarSummary ??= new SolarRoofAI.Api.Domain.SolarSummary

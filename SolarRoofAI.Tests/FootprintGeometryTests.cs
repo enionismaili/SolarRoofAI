@@ -175,19 +175,14 @@ public class FootprintGeometryTests
 
     // ---- Modeli A: siperfaqja e perdorshme ----
 
+    /// §5.5 — mbi TERE gjurmen, faktori duhet ta mbuloje edhe orientimin edhe setback-un.
+    /// Nje vlere e larte do te ishte tepër optimiste.
     [Fact]
-    public void UsableAreaIsAShareOfTheFootprint()
+    public void UsableAreaFactorDefaultIsConservative()
     {
-        var opt = new SolarEstimationOptions { UsableAreaFactor = 0.65 };
+        var f = new SolarEstimationOptions().UsableAreaFactor;
 
-        Assert.InRange(200 * opt.UsableAreaFactor, 129.9, 130.1);
-    }
-
-    [Fact]
-    public void UsableAreaFactorDefaultIsNotOptimistic()
-    {
-        // §5.5 — nje faktor i larte mbi TERE gjurmen do te ishte tepër optimist.
-        Assert.True(new SolarEstimationOptions().UsableAreaFactor <= 0.7);
+        Assert.InRange(f, 0.30, 0.55);
     }
 
     // ---- Konventa e azimutit (§6) ----

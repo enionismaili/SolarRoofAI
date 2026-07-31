@@ -22,8 +22,14 @@ public sealed class SolarEstimationOptions
     /// Fallback kur ISolarProvider s'jep vlere per lokacionin.
     public double PeakSunHoursPerDay { get; set; } = 4.2;
 
-    /// Sa pjese e GJURMES osht e instalueshme: setback nga skajet, oxhaqe, dritare
-    /// catie, faqe te keq-orientuara. §5.5 — fallback derisa te kete panel packing
-    /// gjeometrik, edhe s'guxon me kon tepër optimist pa validim lokal.
-    public double UsableAreaFactor { get; set; } = 0.65;
+    /// Sa pjese e GJURMES osht e instalueshme. Nen Modelin A ky faktor i mbulon
+    /// TE DYJA njeheresh:
+    ///   - orientimin: ne nje catie te pjerret veq ~gjysma shikon dobishem (~0.55);
+    ///   - setback-un edhe pengesat: oxhaqe, dritare catie, skaje (~0.8).
+    /// 0.55 x 0.8 ≈ 0.45.
+    ///
+    /// §5.5 — fallback derisa te kete panel packing gjeometrik, edhe s'guxon me kon
+    /// tepër optimist pa validim lokal. Shembulli i §6 perdor ~0.65; ky osht ma
+    /// konservativ me qellim, sepse mbivleresimi i premton pronarit ma shume se sa merr.
+    public double UsableAreaFactor { get; set; } = 0.45;
 }

@@ -5,11 +5,11 @@ namespace SolarRoofAI.Tests;
 
 public class SolarEstimatorTests
 {
-    /// UsableAreaFactor osht i fiksuar ne 0.85 me qellim: keto teste e dokumentojne
-    /// aritmetiken e estimator-it, jo default-in e produktit. Default-i real (0.65)
-    /// testohet vec, te FootprintGeometryTests.
     private static SolarEstimator Create(SolarEstimationOptions? options = null) =>
-        new(Options.Create(options ?? new SolarEstimationOptions { UsableAreaFactor = 0.85 }));
+        new(Options.Create(options ?? new SolarEstimationOptions()));
+
+    /// Estimator-i merr siperfaqe TASHME te perdorshme. 53.8 m² catie x 0.85 = 45.73 m².
+    private const double Usable = 45.73;
 
     /// Burim qe jep veq rrezatim — estimator-i perdor heuristiken e vet.
     private static SolarResource Psh(double peakSunHours) => new(peakSunHours, null, "test");
@@ -32,7 +32,7 @@ public class SolarEstimatorTests
     [Fact]
     public void ComputesPanelsSystemSizeAndAnnualYield()
     {
-        var result = Create().EstimateFromArea(53.8, Psh(4.2));
+        var result = Create().EstimateFromArea(Usable, Psh(4.2));
 
         Assert.Equal(22, result.EstimatedPanelsFit);
         Assert.Equal(9.57, result.EstimatedSystemKw);
@@ -43,8 +43,8 @@ public class SolarEstimatorTests
     [Fact]
     public void SuppliedPeakSunHours_DrivesTheYield()
     {
-        var low = Create().EstimateFromArea(53.8, Psh(3.0));
-        var high = Create().EstimateFromArea(53.8, Psh(5.0));
+        var low = Create().EstimateFromArea(Usable, Psh(3.0));
+        var high = Create().EstimateFromArea(Usable, Psh(5.0));
 
         Assert.Equal(3.0, low.PeakSunHoursPerDay);
         Assert.Equal(5.0, high.PeakSunHoursPerDay);
@@ -57,7 +57,7 @@ public class SolarEstimatorTests
     {
         var estimator = Create(new SolarEstimationOptions { PeakSunHoursPerDay = 3.7 });
 
-        var result = estimator.EstimateFromArea(53.8);
+        var result = estimator.EstimateFromArea(Usable);
 
         Assert.Equal(3.7, result.PeakSunHoursPerDay);
         Assert.Equal("heuristic", result.Provider);
@@ -74,7 +74,7 @@ public class SolarEstimatorTests
             UsableAreaFactor = 0.85
         });
 
-        var result = bigPanels.EstimateFromArea(53.8, Psh(4.2));
+        var result = bigPanels.EstimateFromArea(Usable, Psh(4.2));
 
         // 45.73 m² te perdorshme / 4 m² per panel = 11 panele; 11 * 600W = 6.6 kW
         Assert.Equal(11, result.EstimatedPanelsFit);
@@ -87,22 +87,25 @@ public class SolarEstimatorTests
         var lossless = Create(new SolarEstimationOptions { SystemLossesPercent = 0 });
         var lossy = Create(new SolarEstimationOptions { SystemLossesPercent = 50 });
 
-        var a = lossless.EstimateFromArea(53.8, Psh(4.2));
-        var b = lossy.EstimateFromArea(53.8, Psh(4.2));
+        var a = lossless.EstimateFromArea(Usable, Psh(4.2));
+        var b = lossy.EstimateFromArea(Usable, Psh(4.2));
 
         // Cdo rezultat rrumbullakoset veç, keshtu qe gjysma s'bie saktesisht — toleranca 1 kWh.
         var half = a.EstimatedKwhPerYear / 2;
         Assert.InRange(b.EstimatedKwhPerYear, half - 1, half + 1);
     }
 
+    /// Regresion: UsableAreaFactor u aplikua nje here ne processor EDHE nje here ketu,
+    /// keshtu qe faktori efektiv binte ne 0.65² = 0.4225 edhe roofModel.usableAreaM2
+    /// s'perputhej me panelet e raportuara. Estimator-i s'guxon me e prek ma.
     [Fact]
-    public void UsableAreaFactor_LimitsPanelCount()
+    public void EstimatorDoesNotApplyUsableAreaFactorAgain()
     {
-        var full = Create(new SolarEstimationOptions { UsableAreaFactor = 1.0 });
-        var half = Create(new SolarEstimationOptions { UsableAreaFactor = 0.5 });
+        var a = Create(new SolarEstimationOptions { UsableAreaFactor = 1.0 });
+        var b = Create(new SolarEstimationOptions { UsableAreaFactor = 0.1 });
 
-        Assert.True(full.EstimateFromArea(53.8).EstimatedPanelsFit >
-                    half.EstimateFromArea(53.8).EstimatedPanelsFit);
+        Assert.Equal(a.EstimateFromArea(Usable).EstimatedPanelsFit,
+                     b.EstimateFromArea(Usable).EstimatedPanelsFit);
     }
 
     // ---- Specific yield (PVGIS) ----
@@ -114,7 +117,7 @@ public class SolarEstimatorTests
     {
         var pvgis = new SolarResource(4.01, 1137.15, "pvgis");
 
-        var result = Create().EstimateFromArea(53.8, pvgis);
+        var result = Create().EstimateFromArea(Usable, pvgis);
 
         Assert.Equal(9.57, result.EstimatedSystemKw);
         Assert.InRange(result.EstimatedKwhPerYear, 10882, 10884);
@@ -129,10 +132,10 @@ public class SolarEstimatorTests
         var pvgis = new SolarResource(4.01, 1137.15, "pvgis");
 
         var a = Create(new SolarEstimationOptions { SystemLossesPercent = 0 })
-            .EstimateFromArea(53.8, pvgis);
+            .EstimateFromArea(Usable, pvgis);
 
         var b = Create(new SolarEstimationOptions { SystemLossesPercent = 40 })
-            .EstimateFromArea(53.8, pvgis);
+            .EstimateFromArea(Usable, pvgis);
 
         Assert.Equal(a.EstimatedKwhPerYear, b.EstimatedKwhPerYear);
     }
@@ -144,8 +147,8 @@ public class SolarEstimatorTests
     {
         var estimator = Create();
 
-        var heuristic = estimator.EstimateFromArea(53.8, Psh(4.01));
-        var measured = estimator.EstimateFromArea(53.8, new SolarResource(4.01, 1137.15, "pvgis"));
+        var heuristic = estimator.EstimateFromArea(Usable, Psh(4.01));
+        var measured = estimator.EstimateFromArea(Usable, new SolarResource(4.01, 1137.15, "pvgis"));
 
         Assert.True(measured.EstimatedKwhPerYear < heuristic.EstimatedKwhPerYear);
     }
@@ -157,8 +160,8 @@ public class SolarEstimatorTests
     {
         var estimator = Create();
 
-        var result = estimator.EstimateFromArea(53.8, new SolarResource(4.2, specificYield, "broken"));
-        var heuristic = estimator.EstimateFromArea(53.8, Psh(4.2));
+        var result = estimator.EstimateFromArea(Usable, new SolarResource(4.2, specificYield, "broken"));
+        var heuristic = estimator.EstimateFromArea(Usable, Psh(4.2));
 
         Assert.Equal(heuristic.EstimatedKwhPerYear, result.EstimatedKwhPerYear);
     }
