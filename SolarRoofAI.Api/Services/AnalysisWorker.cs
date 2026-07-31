@@ -158,19 +158,27 @@ public sealed class AnalysisWorker(
                         .Where(a => a.Id == analysisId)
                         .ExecuteUpdateAsync(s => s
                             .SetProperty(x => x.AssumptionsJson, analysis.AssumptionsJson)
-                            .SetProperty(x => x.WarningsJson, analysis.WarningsJson),
+                            .SetProperty(x => x.WarningsJson, analysis.WarningsJson)
+                            .SetProperty(x => x.WarningCodesJson, analysis.WarningCodesJson),
                             stoppingToken);
 
                     await db.SaveChangesAsync(stoppingToken);
 
                     //4. shkruje si completed VEQ NESE osht hala n'procesim (atomic, pa concurrency surprises)
+                    // Kushtet qe ia ulen besueshmerine e bejne CompletedWithWarnings, jo Completed.
+                    var finalStatus = AnalysisNotes.FromJson(analysis.WarningCodesJson).Count > 0
+                        ? AnalysisStatus.CompletedWithWarnings
+                        : AnalysisStatus.Completed;
+
                     var movedToCompleted = await db.Analyses
                         .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing)
                         .ExecuteUpdateAsync(s => s
-                            .SetProperty(x => x.Status, AnalysisStatus.Completed)
+                            .SetProperty(x => x.Status, finalStatus)
                             .SetProperty(x => x.CompletedAtUtc, DateTime.UtcNow)
                             .SetProperty(x => x.FailedAtUtc, (DateTime?)null)
-                            .SetProperty(x => x.FailureReason, (string?)null),
+                            .SetProperty(x => x.FailureReason, (string?)null)
+                            .SetProperty(x => x.FailureCode, (string?)null)
+                            .SetProperty(x => x.FailureRetryable, (bool?)null),
                             stoppingToken);
 
                     if (movedToCompleted == 0)
@@ -196,14 +204,24 @@ public sealed class AnalysisWorker(
                     using var scope = scopeFactory.CreateScope();
                     var db = scope.ServiceProvider.GetRequiredService<SolarRoofDbContext>();
 
-                    var reason = ex.Message;
+                    // §10: klienti merr kod + mesazh te sigurt. Diagnostika mbetet ne log.
+                    var failure = ex as AnalysisFailureException;
+
+                    var code = failure?.Code ?? AnalysisFailureCode.UnexpectedError;
+                    var retryable = failure?.Retryable ?? true;
+
+                    var reason = failure?.PublicMessage
+                        ?? "Analiza deshtoi per nje arsye te brendshme. Provo perseri ma vone.";
+
                     if (reason.Length > 800)
-                        reason = reason[..800]; //shfaqe si error veq me 800 karaktere
+                        reason = reason[..800];
 
                     await db.Analyses
                         .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing)
                         .ExecuteUpdateAsync(s => s
                             .SetProperty(x => x.Status, AnalysisStatus.Failed)
+                            .SetProperty(x => x.FailureCode, code)
+                            .SetProperty(x => x.FailureRetryable, (bool?)retryable)
                             .SetProperty(x => x.FailedAtUtc, DateTime.UtcNow)
                             .SetProperty(x => x.CompletedAtUtc, (DateTime?)null)
                             .SetProperty(x => x.FailureReason, reason),

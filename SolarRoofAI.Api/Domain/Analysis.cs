@@ -6,7 +6,19 @@ public class Analysis
     public double Longitude { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public string Status { get; set; } = AnalysisStatus.Pending;
+    /// Mesazh i sigurt publik. Kurre ex.Message i paperpunuar — §10.
     public string? FailureReason { get; set; }
+
+    /// Kod i lexueshem prej makines, prej AnalysisFailureCode.
+    [System.ComponentModel.DataAnnotations.MaxLength(64)]
+    public string? FailureCode { get; set; }
+
+    /// A ka kuptim nje retry pa nderhyrje.
+    public bool? FailureRetryable { get; set; }
+
+    /// Kodet e kushteve qe ia ulen besueshmerine, si JSON array.
+    /// Nese s'osht bosh, statusi behet CompletedWithWarnings.
+    public string? WarningCodesJson { get; set; }
 
     public DateTime? StartedAtUtc { get; set; }
     public DateTime? CompletedAtUtc { get; set; }

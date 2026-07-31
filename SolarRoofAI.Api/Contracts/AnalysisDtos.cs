@@ -51,6 +51,9 @@ public record AnalysisDetailsDto
     DateTime CreatedAtUtc,
     string Status,
     string? FailureReason,
+    string? FailureCode,
+    bool? FailureRetryable,
+    List<string> WarningCodes,
     SolarSummaryDto? SolarSummary,
     List<RoofSegmentDto> RoofSegments,
     BuildingFootprintDto? Building,
@@ -91,7 +94,10 @@ public record AnalysisStatusDto
     DateTime? StartedAtUtc,
     DateTime? CompletedAtUtc,
     DateTime? FailedAtUtc,
-    string? FailureReason
+    string? FailureReason,
+    string? FailureCode,
+    bool? FailureRetryable,
+    List<string> WarningCodes
 );
 
 

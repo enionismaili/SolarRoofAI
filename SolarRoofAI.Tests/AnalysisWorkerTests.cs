@@ -112,7 +112,12 @@ public class AnalysisWorkerTests
 
         var saved = await h.ReloadAsync(analysis.Id);
         Assert.Equal(AnalysisStatus.Failed, saved.Status);
-        Assert.Equal("imagery provider down", saved.FailureReason);
+
+        // §10: teksti i brendshem i perjashtimit s'guxon me dal si kontrate API.
+        Assert.Equal(AnalysisFailureCode.UnexpectedError, saved.FailureCode);
+        Assert.True(saved.FailureRetryable);
+        Assert.NotNull(saved.FailureReason);
+        Assert.DoesNotContain("imagery provider down", saved.FailureReason!);
 
         lock (received)
             Assert.Contains(received, e => e.Type == "failed");

@@ -40,8 +40,15 @@ namespace SolarRoofAI.Api.Migrations
                     b.Property<DateTime?>("FailedAtUtc")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
                     b.Property<string>("FailureReason")
                         .HasColumnType("longtext");
+
+                    b.Property<bool?>("FailureRetryable")
+                        .HasColumnType("tinyint(1)");
 
                     b.Property<string>("ImageryAttribution")
                         .HasMaxLength(512)
@@ -76,6 +83,9 @@ namespace SolarRoofAI.Api.Migrations
 
                     b.Property<string>("Status")
                         .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("WarningCodesJson")
                         .HasColumnType("longtext");
 
                     b.Property<string>("WarningsJson")

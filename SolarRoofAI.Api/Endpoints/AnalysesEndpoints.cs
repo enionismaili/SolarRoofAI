@@ -58,6 +58,9 @@ public static class AnalysesEndpoints
             analysis.CreatedAtUtc,
             analysis.Status,
             analysis.FailureReason,
+            analysis.FailureCode,
+            analysis.FailureRetryable,
+            [],
             null,
             new List<RoofSegmentDto>(),
             null,
@@ -128,6 +131,9 @@ public static class AnalysesEndpoints
             analysis.CreatedAtUtc,
             analysis.Status,
             analysis.FailureReason,
+            analysis.FailureCode,
+            analysis.FailureRetryable,
+            AnalysisNotes.FromJson(analysis.WarningCodesJson),
             null,
             segments,
             f is null ? null : new BuildingFootprintDto(
@@ -415,6 +421,9 @@ public static class AnalysesEndpoints
             analysis.CreatedAtUtc,
             analysis.Status,
             analysis.FailureReason,
+            analysis.FailureCode,
+            analysis.FailureRetryable,
+            AnalysisNotes.FromJson(analysis.WarningCodesJson),
             new SolarSummaryDto(
                 analysis.SolarSummary.Id,
                 analysis.SolarSummary.AnalysisId,
@@ -468,21 +477,38 @@ public static class AnalysesEndpoints
 
     internal static async Task<IResult> GetStatus(Guid id, SolarRoofDbContext dbContext)
     {
-        var a = await dbContext.Analyses
+        // Projeksioni behet ne SQL, keshtu qe JSON-i i kodeve deserializohet pas materializimit.
+        var row = await dbContext.Analyses
             .AsNoTracking()
             .Where(x => x.Id == id)
-            .Select(x => new AnalysisStatusDto(
+            .Select(x => new
+            {
                 x.Id,
                 x.Status,
                 x.CreatedAtUtc,
                 x.StartedAtUtc,
                 x.CompletedAtUtc,
                 x.FailedAtUtc,
-                x.FailureReason
-            ))
+                x.FailureReason,
+                x.FailureCode,
+                x.FailureRetryable,
+                x.WarningCodesJson
+            })
             .FirstOrDefaultAsync();
 
-        return a is null ? Results.NotFound() : Results.Ok(a);
+        if (row is null) return Results.NotFound();
+
+        return Results.Ok(new AnalysisStatusDto(
+            row.Id,
+            row.Status,
+            row.CreatedAtUtc,
+            row.StartedAtUtc,
+            row.CompletedAtUtc,
+            row.FailedAtUtc,
+            row.FailureReason,
+            row.FailureCode,
+            row.FailureRetryable,
+            AnalysisNotes.FromJson(row.WarningCodesJson)));
     }
 
 

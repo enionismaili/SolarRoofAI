@@ -24,8 +24,16 @@ public sealed class MockAnalysisProcessor (
     {
         var opt = solarOptions.Value;
 
-        var img = await imageryProvider.GetRoofImageryAsync(
-            new ImageryRequest(analysis.Latitude, analysis.Longitude), cT);
+        ImageryResult img;
+        try
+        {
+            img = await imageryProvider.GetRoofImageryAsync(
+                new ImageryRequest(analysis.Latitude, analysis.Longitude), cT);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not AnalysisFailureException)
+        {
+            throw new ImageryUnavailableException(ex.Message);
+        }
 
         analysis.ImageryBytes = img.Bytes;
         analysis.ImageryContentType = img.ContentType;
@@ -92,6 +100,17 @@ public sealed class MockAnalysisProcessor (
 
         analysis.AssumptionsJson = AnalysisNotes.ToJson(BuildAssumptions(opt, footprint, resource));
         analysis.WarningsJson = AnalysisNotes.ToJson(BuildWarnings(footprint));
+
+        // Kodet e kushteve — keto e vendosin nese statusi behet CompletedWithWarnings.
+        var codes = new List<string>();
+
+        if (footprint.SelectionMethod == FootprintSelection.Nearest)
+            codes.Add(AnalysisWarningCode.FootprintNearestMatch);
+
+        if (resource?.SpecificYieldKwhPerKwp is not > 0)
+            codes.Add(AnalysisWarningCode.SolarProviderUnavailable);
+
+        analysis.WarningCodesJson = AnalysisNotes.ToJson(codes);
     }
 
     private static List<string> BuildAssumptions(
@@ -149,12 +168,4 @@ public sealed class MockAnalysisProcessor (
 
         return warnings;
     }
-}
-
-/// Gabim me kod te lexueshem prej makines, qe API-ja te mos ekspozoje ex.Message.
-public sealed class BuildingNotFoundException(double latitude, double longitude)
-    : Exception(string.Create(CultureInfo.InvariantCulture,
-        $"S'u gjet gjurme ndertese per ({latitude},{longitude})."))
-{
-    public const string Code = "BuildingNotFound";
 }
