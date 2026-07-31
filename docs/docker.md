@@ -2,7 +2,7 @@
 
 ## Build
 
-Nga rrenja e repos (kujdes me thonjezat — emri i folderit ka hapesire):
+Nga rrenja e repos:
 
 ```bash
 docker build -t solarroof-api .
