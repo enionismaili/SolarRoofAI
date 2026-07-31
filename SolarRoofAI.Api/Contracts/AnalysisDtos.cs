@@ -28,8 +28,40 @@ public record AnalysisDetailsDto
     DateTime CreatedAtUtc,
     string Status,
     string? FailureReason,
+    SolarSummaryDto? SolarSummary,
     List<RoofSegmentDto> RoofSegments
 );
+
+public record SolarSummaryDto
+(
+    Guid Id,
+    Guid AnalysisId,
+    double EstimatedKwhPerYear,
+    double PeakSunHoursPerDay,
+    int EstimatedPanelsFit,
+    double EstimatedSystemKw,
+    string Provider
+);
+
+
+public record ImageryMetaDto(
+    bool HasImagery,
+    string? ContentType,
+    string? Source,
+    DateTime? CapturedAtUtc
+);
+
+public record AnalysisStatusDto
+(
+    Guid Id,
+    string Status,
+    DateTime CreatedAtUtc,
+    DateTime? StartedAtUtc,
+    DateTime? CompletedAtUtc,
+    DateTime? FailedAtUtc,
+    string? FailureReason
+);
+
 
 public record UpdateAnalysisStatusRequest(string Status);
 public record CreateRoofSegmentRequest(string GeoJson, double AreaM2, double Confidence);
