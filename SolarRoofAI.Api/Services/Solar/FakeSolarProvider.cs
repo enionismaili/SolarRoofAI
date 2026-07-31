@@ -4,7 +4,7 @@ namespace SolarRoofAI.Api.Services.Solar;
 /// S'jep SpecificYield, keshtu qe SolarEstimator bie ne heuristiken e vet.
 public sealed class FakeSolarProvider : ISolarProvider
 {
-    public Task<SolarResource?> GetResourceAsync(double latitude, double longitude, CancellationToken ct) =>
+    public Task<SolarResource?> GetResourceAsync(SolarQuery query, CancellationToken ct) =>
         Task.FromResult<SolarResource?>(new SolarResource(
             PeakSunHoursPerDay: 4.2,
             SpecificYieldKwhPerKwp: null,

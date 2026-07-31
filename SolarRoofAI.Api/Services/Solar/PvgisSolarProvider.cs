@@ -20,20 +20,30 @@ public sealed class PvgisSolarProvider(
     private readonly PvgisOptions _opt = pvgisOptions.Value;
     private readonly SolarEstimationOptions _solar = solarOptions.Value;
 
-    public async Task<SolarResource?> GetResourceAsync(double latitude, double longitude, CancellationToken ct)
+    public async Task<SolarResource?> GetResourceAsync(SolarQuery query, CancellationToken ct)
     {
+        var (latitude, longitude) = (query.Latitude, query.Longitude);
+
+        // Kendet e dhena prej perdoruesit (Modeli C) e mbivendosin skenarin e konfiguruar.
+        var userSupplied = query.TiltDeg is not null || query.AzimuthNorthClockwise is not null;
+
+        var tiltDeg = query.TiltDeg ?? _opt.FixedTiltDegrees;
+        var aspectDeg = query.AzimuthNorthClockwise is { } az
+            ? PvgisOptions.NorthClockwiseToPvgisAspect(az)
+            : _opt.ToPvgisAspect();
+
         var decimals = Math.Clamp(_opt.CacheKeyDecimals, 0, 6);
         // Pjerresia edhe azimuti hyjne ne celes: po ndryshuan, rezultati i ruajtur s'vlen ma.
         var key = $"pvgis:{Math.Round(latitude, decimals).ToString(CultureInfo.InvariantCulture)}:" +
                   $"{Math.Round(longitude, decimals).ToString(CultureInfo.InvariantCulture)}:" +
-                  $"{_opt.Scenario}:" +
-                  $"{_opt.FixedTiltDegrees.ToString(CultureInfo.InvariantCulture)}:" +
-                  $"{_opt.ToPvgisAspect().ToString(CultureInfo.InvariantCulture)}";
+                  $"{(userSupplied ? PvgisScenario.Fixed : _opt.Scenario)}:" +
+                  $"{tiltDeg.ToString(CultureInfo.InvariantCulture)}:" +
+                  $"{aspectDeg.ToString(CultureInfo.InvariantCulture)}";
 
         if (cache.TryGetValue<SolarResource>(key, out var cached) && cached is not null)
             return cached;
 
-        var resource = await FetchAsync(latitude, longitude, ct);
+        var resource = await FetchAsync(latitude, longitude, userSupplied, tiltDeg, aspectDeg, ct);
 
         // Veq sukseset ruhen ne cache — nje deshtim rrjeti s'guxon me u ngri per 30 dite.
         if (resource is not null)
@@ -42,8 +52,15 @@ public sealed class PvgisSolarProvider(
         return resource;
     }
 
-    private async Task<SolarResource?> FetchAsync(double latitude, double longitude, CancellationToken ct)
+    private async Task<SolarResource?> FetchAsync(
+        double latitude, double longitude,
+        bool userSupplied, double tiltDeg, double aspectDeg,
+        CancellationToken ct)
     {
+        // Kende te dhena -> gjithmone fixed; ndryshe ndiqet skenari i konfiguruar.
+        var useOptimal = !userSupplied && _opt.UseOptimalAngles;
+        var scenario = useOptimal ? PvgisScenario.Optimum : PvgisScenario.Fixed;
+
         // Modeli A: pjerresia e catise s'dihet. Ose e lem PVGIS-in me zgjedh kendet
         // ma te mira per lokacionin, ose i japim kende te deklaruara (Modeli C).
         //
@@ -54,11 +71,11 @@ public sealed class PvgisSolarProvider(
                   $"&lon={longitude.ToString(CultureInfo.InvariantCulture)}" +
                   "&peakpower=1" +
                   $"&loss={_solar.SystemLossesPercent.ToString(CultureInfo.InvariantCulture)}" +
-                  (_opt.UseOptimalAngles
+                  (useOptimal
                       ? "&optimalangles=1"
-                      : $"&angle={_opt.FixedTiltDegrees.ToString(CultureInfo.InvariantCulture)}" +
+                      : $"&angle={tiltDeg.ToString(CultureInfo.InvariantCulture)}" +
                         // Konventa e brendshme osht 0=veri/orar; PVGIS e do 0=jug.
-                        $"&aspect={_opt.ToPvgisAspect().ToString(CultureInfo.InvariantCulture)}") +
+                        $"&aspect={aspectDeg.ToString(CultureInfo.InvariantCulture)}") +
                   "&outputformat=json";
 
         try
@@ -129,10 +146,10 @@ public sealed class PvgisSolarProvider(
             logger.LogInformation(
                 "PVGIS per ({Lat},{Lon}), skenari {Scenario}: tilt {Tilt}°, aspect {Aspect}°, " +
                 "{Psh} kWh/m²/dite, {Yield} kWh/vit per kWp.",
-                latitude, longitude, _opt.Scenario, tilt, aspect, peakSunHours, specificYield);
+                latitude, longitude, scenario, tilt, aspect, peakSunHours, specificYield);
 
             return new SolarResource(
-                peakSunHours, specificYield, "pvgis", _opt.Scenario, tilt, aspect);
+                peakSunHours, specificYield, "pvgis", scenario, tilt, aspect);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

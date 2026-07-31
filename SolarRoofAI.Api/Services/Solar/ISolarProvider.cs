@@ -6,8 +6,21 @@ public interface ISolarProvider
 {
     /// Kthen null nese burimi s'osht i disponueshem (rrjeti, timeout, lokacion jashte mbulimit).
     /// Thirresi atehere bie ne fallback-un e konfiguruar ne SolarEstimation.
-    Task<SolarResource?> GetResourceAsync(double latitude, double longitude, CancellationToken ct);
+    Task<SolarResource?> GetResourceAsync(SolarQuery query, CancellationToken ct);
 }
+
+/// <param name="TiltDeg">
+/// Pjerresia e dhene prej perdoruesit (Modeli C). Null -> perdoret skenari i konfiguruar.
+/// </param>
+/// <param name="AzimuthNorthClockwise">
+/// Orientimi ne konventen e brendshme: 0 = veri, orar. Null -> skenari i konfiguruar.
+/// </param>
+public record SolarQuery(
+    double Latitude,
+    double Longitude,
+    double? TiltDeg = null,
+    double? AzimuthNorthClockwise = null
+);
 
 /// <param name="PeakSunHoursPerDay">
 /// Rrezatimi ditor ne planin e pjerret (kWh/m²/dite). Te PVGIS: H(i)_d.

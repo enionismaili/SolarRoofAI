@@ -61,7 +61,7 @@ public class PvgisSolarProviderTests
     {
         var handler = new StubHandler(HttpStatusCode.OK, PristinaResponse);
 
-        var result = await Create(handler).GetResourceAsync(42.6629, 21.1655, default);
+        var result = await Create(handler).GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
 
         Assert.NotNull(result);
         Assert.Equal(4.01, result!.PeakSunHoursPerDay);
@@ -77,7 +77,7 @@ public class PvgisSolarProviderTests
         var handler = new StubHandler(HttpStatusCode.OK, PristinaResponse);
         var solar = new SolarEstimationOptions { SystemLossesPercent = 11.5 };
 
-        await Create(handler, solar).GetResourceAsync(42.6629, 21.1655, default);
+        await Create(handler, solar).GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
 
         var query = handler.LastRequestUri!.Query;
         Assert.Contains("loss=11.5", query);
@@ -93,7 +93,7 @@ public class PvgisSolarProviderTests
     {
         var handler = new StubHandler(HttpStatusCode.OK, PristinaResponse);
 
-        await Create(handler).GetResourceAsync(-1.5, 2.25, default);
+        await Create(handler).GetResourceAsync(new SolarQuery(-1.5, 2.25), default);
 
         var query = handler.LastRequestUri!.Query;
         Assert.Contains("lat=-1.5", query);
@@ -107,11 +107,11 @@ public class PvgisSolarProviderTests
         var handler = new StubHandler(HttpStatusCode.OK, PristinaResponse);
         var provider = Create(handler);
 
-        await provider.GetResourceAsync(42.6629, 21.1655, default);
-        await provider.GetResourceAsync(42.6629, 21.1655, default);
+        await provider.GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
+        await provider.GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
 
         // 3 dhjetore ≈ 110 m: e njejta qelize, keshtu qe s'ka thirrje te dyte.
-        await provider.GetResourceAsync(42.66291, 21.16552, default);
+        await provider.GetResourceAsync(new SolarQuery(42.66291, 21.16552), default);
 
         Assert.Equal(1, handler.CallCount);
     }
@@ -122,8 +122,8 @@ public class PvgisSolarProviderTests
         var handler = new StubHandler(HttpStatusCode.OK, PristinaResponse);
         var provider = Create(handler);
 
-        await provider.GetResourceAsync(42.6629, 21.1655, default);
-        await provider.GetResourceAsync(41.3275, 19.8187, default);
+        await provider.GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
+        await provider.GetResourceAsync(new SolarQuery(41.3275, 19.8187), default);
 
         Assert.Equal(2, handler.CallCount);
     }
@@ -136,7 +136,7 @@ public class PvgisSolarProviderTests
     {
         var handler = new StubHandler(status, "nuk ka");
 
-        var result = await Create(handler).GetResourceAsync(42.6629, 21.1655, default);
+        var result = await Create(handler).GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
 
         Assert.Null(result);
     }
@@ -151,7 +151,7 @@ public class PvgisSolarProviderTests
     {
         var handler = new StubHandler(HttpStatusCode.OK, body);
 
-        var result = await Create(handler).GetResourceAsync(42.6629, 21.1655, default);
+        var result = await Create(handler).GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
 
         Assert.Null(result);
     }
@@ -162,7 +162,7 @@ public class PvgisSolarProviderTests
         var handler = new StubHandler(HttpStatusCode.OK,
             """{"outputs":{"totals":{"fixed":{"H(i)_d":0,"E_y":1137.15}}}}""");
 
-        var result = await Create(handler).GetResourceAsync(42.6629, 21.1655, default);
+        var result = await Create(handler).GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
 
         Assert.Null(result);
     }
@@ -175,8 +175,8 @@ public class PvgisSolarProviderTests
         var handler = new StubHandler(HttpStatusCode.InternalServerError, "gabim");
         var provider = Create(handler);
 
-        await provider.GetResourceAsync(42.6629, 21.1655, default);
-        await provider.GetResourceAsync(42.6629, 21.1655, default);
+        await provider.GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
+        await provider.GetResourceAsync(new SolarQuery(42.6629, 21.1655), default);
 
         Assert.Equal(2, handler.CallCount);
     }

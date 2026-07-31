@@ -72,7 +72,8 @@ public sealed class MockAnalysisProcessor (
         // RoofSegments mbeten bosh me qellim: nje kontur 2D s'osht faqe catie.
 
         // ---- Prodhimi solar ----
-        var resource = await solarProvider.GetResourceAsync(analysis.Latitude, analysis.Longitude, cT);
+        var resource = await solarProvider.GetResourceAsync(
+            new SolarQuery(analysis.Latitude, analysis.Longitude), cT);
         var solar = solarEstimator.EstimateFromArea(usableM2, resource);
 
         analysis.SolarSummary = new SolarSummary

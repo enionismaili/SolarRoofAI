@@ -22,14 +22,18 @@ public sealed class SolarEstimationOptions
     /// Fallback kur ISolarProvider s'jep vlere per lokacionin.
     public double PeakSunHoursPerDay { get; set; } = 4.2;
 
-    /// Sa pjese e GJURMES osht e instalueshme. Nen Modelin A ky faktor i mbulon
-    /// TE DYJA njeheresh:
-    ///   - orientimin: ne nje catie te pjerret veq ~gjysma shikon dobishem (~0.55);
-    ///   - setback-un edhe pengesat: oxhaqe, dritare catie, skaje (~0.8).
-    /// 0.55 x 0.8 ≈ 0.45.
+    /// MODELI A — sa pjese e GJURMES 2D osht e instalueshme. Nje faktor i vetem
+    /// mbi nje kontur te sheshte duhet t'i mbuloje njeheresh: orientimin, pjerresine,
+    /// formen e catise (hip/dormer), oxhaqet, dritaret edhe setback-un.
     ///
-    /// §5.5 — fallback derisa te kete panel packing gjeometrik, edhe s'guxon me kon
-    /// tepër optimist pa validim lokal. Shembulli i §6 perdor ~0.65; ky osht ma
-    /// konservativ me qellim, sepse mbivleresimi i premton pronarit ma shume se sa merr.
-    public double UsableAreaFactor { get; set; } = 0.45;
+    /// 0.25 osht kalibruar kunder nje catie reale ne Skenderaj, ku hyjne ~13 panele
+    /// kurse gjurma e Microsoft-it osht 129.6 m². Vlerat e mehershme (0.65, pastaj
+    /// 0.45) e mbivleresonin deri ne 2.2x. §5.5 — mos e ngrit pa validim te ri;
+    /// nje pike e vetme matjeje s'osht kalibrim.
+    public double UsableAreaFactor { get; set; } = 0.25;
+
+    /// MODELI C — kur perdoruesi i vizaton vete faqet e catise, orientimi edhe
+    /// forma jane tashme te zgjidhura prej tij. Mbetet veq setback-u edhe pengesat,
+    /// keshtu qe faktori osht shume ma i larte se ai i Modelit A.
+    public double DrawnRoofUsableFactor { get; set; } = 0.80;
 }

@@ -178,11 +178,11 @@ public class FootprintGeometryTests
     /// §5.5 — mbi TERE gjurmen, faktori duhet ta mbuloje edhe orientimin edhe setback-un.
     /// Nje vlere e larte do te ishte tepër optimiste.
     [Fact]
-    public void UsableAreaFactorDefaultIsConservative()
+    public void UsableAreaFactorDefaultMatchesTheMeasuredRoof()
     {
         var f = new SolarEstimationOptions().UsableAreaFactor;
 
-        Assert.InRange(f, 0.30, 0.55);
+        Assert.InRange(f, 0.15, 0.35);
     }
 
     // ---- Konventa e azimutit (§6) ----

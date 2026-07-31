@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 using SolarRoofAI.Api.Contracts;
 using SolarRoofAI.Api.Domain;
@@ -27,8 +28,7 @@ public class ReplaceSegmentsTests
 
         await AnalysesEndpoints.ReplaceSegments(
             analysis.Id,
-            new UpsertRoofSegmentsRequest([]),
-            h.Db);
+            new UpsertRoofSegmentsRequest([]), h.Db, Options.Create(new SolarRoofAI.Api.Services.Solar.SolarEstimationOptions()));
 
         var saved = await h.NewContext().Analyses.AsNoTracking()
             .FirstAsync(a => a.Id == analysis.Id);
@@ -49,8 +49,7 @@ public class ReplaceSegmentsTests
 
         await AnalysesEndpoints.ReplaceSegments(
             analysis.Id,
-            new UpsertRoofSegmentsRequest([new CreateRoofSegmentRequest("{\"type\":\"Polygon\"}", 35.2, 0.88)]),
-            h.Db);
+            new UpsertRoofSegmentsRequest([new CreateRoofSegmentRequest("{\"type\":\"Polygon\"}", 35.2, 0.88)]), h.Db, Options.Create(new SolarRoofAI.Api.Services.Solar.SolarEstimationOptions()));
 
         var saved = await h.NewContext().Analyses.AsNoTracking()
             .FirstAsync(a => a.Id == analysis.Id);
@@ -75,8 +74,7 @@ public class ReplaceSegmentsTests
 
         await AnalysesEndpoints.ReplaceSegments(
             analysis.Id,
-            new UpsertRoofSegmentsRequest([new CreateRoofSegmentRequest("{\"new\":true}", 35.2, 0.88)]),
-            h.Db);
+            new UpsertRoofSegmentsRequest([new CreateRoofSegmentRequest("{\"new\":true}", 35.2, 0.88)]), h.Db, Options.Create(new SolarRoofAI.Api.Services.Solar.SolarEstimationOptions()));
 
         var segments = await h.NewContext().RoofSegments.AsNoTracking()
             .Where(s => s.AnalysisId == analysis.Id).ToListAsync();

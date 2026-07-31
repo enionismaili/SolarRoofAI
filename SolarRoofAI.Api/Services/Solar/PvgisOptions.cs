@@ -40,9 +40,11 @@ public sealed class PvgisOptions
         string.Equals(Scenario, PvgisScenario.Optimum, StringComparison.OrdinalIgnoreCase);
 
     /// Konventa e brendshme (0=veri, orar) -> konventa e PVGIS (0=jug, 90=perendim, -90=lindje).
-    public double ToPvgisAspect()
+    public double ToPvgisAspect() => NorthClockwiseToPvgisAspect(FixedAzimuthNorthClockwise);
+
+    public static double NorthClockwiseToPvgisAspect(double northClockwise)
     {
-        var aspect = (FixedAzimuthNorthClockwise - 180.0) % 360.0;
+        var aspect = (northClockwise - 180.0) % 360.0;
 
         if (aspect > 180.0) aspect -= 360.0;
         if (aspect <= -180.0) aspect += 360.0;

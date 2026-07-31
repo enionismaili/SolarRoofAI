@@ -97,7 +97,13 @@ public record AnalysisStatusDto
 
 public record UpdateAnalysisStatusRequest(string Status);
 public record CreateRoofSegmentRequest(string GeoJson, double AreaM2, double Confidence);
-public record UpsertRoofSegmentsRequest(List<CreateRoofSegmentRequest> RoofSegments);
+/// Modeli C: perdoruesi i vizaton faqet e catise edhe, opsionalisht, jep pjerresine
+/// dhe orientimin. Azimuti osht ne konventen e brendshme: 0 = veri, ne kahje orare.
+public record UpsertRoofSegmentsRequest(
+    List<CreateRoofSegmentRequest> RoofSegments,
+    double? TiltDeg = null,
+    double? AzimuthDegNorthClockwise = null
+);
 
 public record PagedResult<T>(
     IReadOnlyList<T> Items,

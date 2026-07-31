@@ -180,9 +180,15 @@ public static class AnalysesEndpoints
 
         return Results.NoContent();
     }
-    internal static async Task<IResult> ReplaceSegments(Guid id, UpsertRoofSegmentsRequest request, SolarRoofDbContext dbContext)
+    internal static async Task<IResult> ReplaceSegments(
+        Guid id,
+        UpsertRoofSegmentsRequest request,
+        SolarRoofDbContext dbContext,
+        Microsoft.Extensions.Options.IOptions<SolarRoofAI.Api.Services.Solar.SolarEstimationOptions> solarOptions)
     {
-        var analysis = await dbContext.Analyses.FirstOrDefaultAsync(a => a.Id == id);
+        var analysis = await dbContext.Analyses
+            .Include(a => a.RoofModel)
+            .FirstOrDefaultAsync(a => a.Id == id);
         if (analysis is null)
             return Results.NotFound();
         
@@ -206,8 +212,48 @@ public static class AnalysesEndpoints
         if (segments.Count > 0)
             dbContext.RoofSegments.AddRange(segments);
 
+        // Modeli C: gjeometria e vizatuar prej perdoruesit e zevendeson gjurmen 2D.
+        // Orientimi edhe forma jane zgjidhur prej tij, keshtu qe mbetet veq setback-u.
         if (segments.Count > 0)
         {
+            var roofSurfaceM2 = segments.Sum(x => x.AreaM2);
+            var usableM2 = roofSurfaceM2 *
+                Math.Clamp(solarOptions.Value.DrawnRoofUsableFactor, 0, 1);
+
+            // Celesi osht Guid i vendosur nga klienti, keshtu qe EF-i nje entitet te ri
+            // te lidhur me navigation e merr si ekzistues edhe leshon UPDATE. Shtoje shprehimisht.
+            if (analysis.RoofModel is null)
+            {
+                analysis.RoofModel = new SolarRoofAI.Api.Domain.RoofModel { AnalysisId = id };
+                dbContext.RoofModels.Add(analysis.RoofModel);
+            }
+
+            analysis.RoofModel.Method = SolarRoofAI.Api.Domain.RoofModelMethod.UserSupplied;
+            analysis.RoofModel.EstimatedRoofSurfaceAreaM2 = Math.Round(roofSurfaceM2, 2);
+            analysis.RoofModel.UsableAreaM2 = Math.Round(usableM2, 2);
+            analysis.RoofModel.TiltDeg = request.TiltDeg;
+            analysis.RoofModel.AzimuthDegNorthClockwise = request.AzimuthDegNorthClockwise;
+            analysis.RoofModel.Confidence = SolarRoofAI.Api.Domain.RoofModelConfidence.Medium;
+
+            analysis.AssumptionsJson = SolarRoofAI.Api.Domain.AnalysisNotes.ToJson(
+            [
+                "Gjeometria e catise osht dhene prej perdoruesit, jo prej dataset-it.",
+                $"Siperfaqja e instalueshme osht {(solarOptions.Value.DrawnRoofUsableFactor * 100):0.#}% e faqeve te vizatuara (setback edhe pengesa).",
+                request.TiltDeg is null
+                    ? "Pjerresia s'osht dhene; prodhimi perdor skenarin e konfiguruar."
+                    : $"Pjerresia osht dhene prej perdoruesit: {request.TiltDeg}°.",
+                request.AzimuthDegNorthClockwise is null
+                    ? "Orientimi s'osht dhene; prodhimi perdor skenarin e konfiguruar."
+                    : $"Orientimi osht dhene prej perdoruesit: {request.AzimuthDegNorthClockwise}° (0=veri, orar).",
+            ]);
+
+            analysis.WarningsJson = SolarRoofAI.Api.Domain.AnalysisNotes.ToJson(
+            [
+                "Ky osht vleresim paraprak, jo projekt inxhinierik.",
+                "Numri i paneleve osht nxjerre me pjesetim siperfaqeje, pa panel packing gjeometrik.",
+                "Hijezimi prej ndertesave ose pemeve s'osht modeluar.",
+            ]);
+
             analysis.Status = AnalysisStatus.Completed;
             analysis.StartedAtUtc ??= DateTime.UtcNow;
             analysis.CompletedAtUtc = DateTime.UtcNow;
@@ -318,17 +364,23 @@ public static class AnalysesEndpoints
         if (analysis is null)
             return Results.NotFound();
 
-        // Segmentet e vizatuara prej perdoruesit kane perparesi mbi vleresimin e nxjerre.
-        // Ato jane siperfaqe catie, keshtu qe faktori i perdorshmerise aplikohet ketu;
-        // RoofModel.UsableAreaM2 e ka tashme te aplikuar.
+        // Segmentet e vizatuara jane siperfaqe REALE catie: mbetet veq setback-u,
+        // jo faktori i Modelit A qe mbulon edhe orientimin.
         var usableAreaM2 = analysis.RoofSegments.Count > 0
             ? analysis.RoofSegments.Sum(s => s.AreaM2) *
-              Math.Clamp(solarOptions.Value.UsableAreaFactor, 0, 1)
+              Math.Clamp(solarOptions.Value.DrawnRoofUsableFactor, 0, 1)
             : analysis.RoofModel?.UsableAreaM2 ?? 0;
 
         // burimi diellor merret prej solarProvider; llogaritja tjeter osht e njejta
         // qe perdor edhe worker-i — nje kopje e vetme.
-        var resource = await solarProvider.GetResourceAsync(analysis.Latitude, analysis.Longitude, ct);
+        // Kendet e dhena prej perdoruesit e mbivendosin skenarin e konfiguruar.
+        var resource = await solarProvider.GetResourceAsync(
+            new SolarRoofAI.Api.Services.Solar.SolarQuery(
+                analysis.Latitude,
+                analysis.Longitude,
+                analysis.RoofModel?.TiltDeg,
+                analysis.RoofModel?.AzimuthDegNorthClockwise),
+            ct);
         var solar = solarEstimator.EstimateFromArea(usableAreaM2, resource);
 
         // upsert SolarSummary
@@ -342,6 +394,12 @@ public static class AnalysesEndpoints
         analysis.SolarSummary.PeakSunHoursPerDay = solar.PeakSunHoursPerDay;
         analysis.SolarSummary.EstimatedKwhPerYear = solar.EstimatedKwhPerYear;
         analysis.SolarSummary.Provider = solar.Provider;
+
+        // Perndryshe metadata e skenarit mbetet e llogaritjes se meparshme.
+        analysis.SolarSummary.SpecificYieldKwhPerKwp = resource?.SpecificYieldKwhPerKwp;
+        analysis.SolarSummary.Scenario = resource?.Scenario;
+        analysis.SolarSummary.ScenarioTiltDeg = resource?.TiltDeg;
+        analysis.SolarSummary.ScenarioPvgisAspect = resource?.PvgisAspect;
 
         await dbContext.SaveChangesAsync(ct);
 
