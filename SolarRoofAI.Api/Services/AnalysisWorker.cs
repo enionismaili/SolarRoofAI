@@ -118,6 +118,14 @@ public sealed class AnalysisWorker(
                         .Where(s => s.AnalysisId == analysisId)
                         .ExecuteDeleteAsync(stoppingToken);
 
+                    await db.BuildingFootprints
+                        .Where(f => f.AnalysisId == analysisId)
+                        .ExecuteDeleteAsync(stoppingToken);
+
+                    await db.RoofModels
+                        .Where(r => r.AnalysisId == analysisId)
+                        .ExecuteDeleteAsync(stoppingToken);
+
                     //3.2 ruj segmentet e gjeneruara (veq inserts), pa e prek Analysis entity
                     var segments = analysis.RoofSegments ?? new List<RoofSegment>();
                     foreach (var s in segments)
@@ -128,11 +136,30 @@ public sealed class AnalysisWorker(
                     if (segments.Count > 0)
                         db.RoofSegments.AddRange(segments);
 
+                    if (analysis.BuildingFootprint is not null)
+                    {
+                        analysis.BuildingFootprint.AnalysisId = analysisId;
+                        db.BuildingFootprints.Add(analysis.BuildingFootprint);
+                    }
+
+                    if (analysis.RoofModel is not null)
+                    {
+                        analysis.RoofModel.AnalysisId = analysisId;
+                        db.RoofModels.Add(analysis.RoofModel);
+                    }
+
                     if (analysis.SolarSummary is not null)
                     {
                         analysis.SolarSummary.AnalysisId = analysisId;
                         db.SolarSummaries.Add(analysis.SolarSummary);
                     }
+
+                    await db.Analyses
+                        .Where(a => a.Id == analysisId)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(x => x.AssumptionsJson, analysis.AssumptionsJson)
+                            .SetProperty(x => x.WarningsJson, analysis.WarningsJson),
+                            stoppingToken);
 
                     await db.SaveChangesAsync(stoppingToken);
 

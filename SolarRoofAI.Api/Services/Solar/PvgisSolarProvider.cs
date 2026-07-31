@@ -23,8 +23,11 @@ public sealed class PvgisSolarProvider(
     public async Task<SolarResource?> GetResourceAsync(double latitude, double longitude, CancellationToken ct)
     {
         var decimals = Math.Clamp(_opt.CacheKeyDecimals, 0, 6);
+        // Pjerresia edhe azimuti hyjne ne celes: po ndryshuan, rezultati i ruajtur s'vlen ma.
         var key = $"pvgis:{Math.Round(latitude, decimals).ToString(CultureInfo.InvariantCulture)}:" +
-                  $"{Math.Round(longitude, decimals).ToString(CultureInfo.InvariantCulture)}";
+                  $"{Math.Round(longitude, decimals).ToString(CultureInfo.InvariantCulture)}:" +
+                  $"{_solar.AssumedPitchDegrees.ToString(CultureInfo.InvariantCulture)}:" +
+                  $"{_solar.ToPvgisAspect().ToString(CultureInfo.InvariantCulture)}";
 
         if (cache.TryGetValue<SolarResource>(key, out var cached) && cached is not null)
             return cached;
@@ -40,13 +43,19 @@ public sealed class PvgisSolarProvider(
 
     private async Task<SolarResource?> FetchAsync(double latitude, double longitude, CancellationToken ct)
     {
-        // Humbjet i jep konfigurimi i vetem i sistemit, keshtu qe E_y i PVGIS-it
-        // edhe heuristika e SolarEstimator nisen prej te njejtit numer.
+        // Humbjet, pjerresia edhe azimuti i jep konfigurimi i vetem i sistemit, keshtu qe
+        // E_y i PVGIS-it edhe siperfaqja e llogaritur nisen prej te njejteve supozime.
+        //
+        // Pa 'angle' edhe 'aspect' PVGIS supozon panel te shtrire horizontalisht (0°),
+        // qe per nje catie te pjerret e nenvleresonte prodhimin ndjeshem.
         var url = "PVcalc?" +
                   $"lat={latitude.ToString(CultureInfo.InvariantCulture)}" +
                   $"&lon={longitude.ToString(CultureInfo.InvariantCulture)}" +
                   "&peakpower=1" +
                   $"&loss={_solar.SystemLossesPercent.ToString(CultureInfo.InvariantCulture)}" +
+                  $"&angle={_solar.AssumedPitchDegrees.ToString(CultureInfo.InvariantCulture)}" +
+                  // Konventa e brendshme osht 0=veri/orar; PVGIS e do 0=jug.
+                  $"&aspect={_solar.ToPvgisAspect().ToString(CultureInfo.InvariantCulture)}" +
                   "&outputformat=json";
 
         try

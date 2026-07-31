@@ -11,8 +11,24 @@ public class Analysis
     public DateTime? StartedAtUtc { get; set; }
     public DateTime? CompletedAtUtc { get; set; }
     public DateTime? FailedAtUtc { get; set; }
+    /// Faqet REALE te catise: te vizatuara prej perdoruesit ose te segmentuara.
+    /// Gjurma 2D e ndertesës NUK shkon ketu — shih BuildingFootprint.
     public List<RoofSegment> RoofSegments { get; set; } = new();
+
+    /// Konturi 2D i ndertesës prej dataset-it.
+    public BuildingFootprint? BuildingFootprint { get; set; }
+
+    /// Modeli i nxjerre i catise, me metoden edhe besueshmerine e vet.
+    public RoofModel? RoofModel { get; set; }
+
     public SolarSummary? SolarSummary { get; set; }
+
+    /// Supozimet mbi te cilat qendron rezultati, si JSON array. Nje vleresim pa
+    /// supozimet e tij osht ma mashtrues se sa nje mungese rezultati.
+    public string? AssumptionsJson { get; set; }
+
+    /// Paralajmerimet, si JSON array.
+    public string? WarningsJson { get; set; }
 
 
 

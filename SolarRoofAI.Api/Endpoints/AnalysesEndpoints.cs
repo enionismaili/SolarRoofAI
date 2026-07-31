@@ -59,7 +59,11 @@ public static class AnalysesEndpoints
             analysis.Status,
             analysis.FailureReason,
             null,
-            new List<RoofSegmentDto>()
+            new List<RoofSegmentDto>(),
+            null,
+            null,
+            [],
+            []
         );
 
         return Results.Created($"/api/analyses/{analysis.Id}", dto);
@@ -103,6 +107,8 @@ public static class AnalysesEndpoints
             .AsNoTracking()
             .Include(a => a.RoofSegments)
             .Include(a => a.SolarSummary)
+            .Include(a => a.BuildingFootprint)
+            .Include(a => a.RoofModel)
             .FirstOrDefaultAsync(a => a.Id == id);
 
         if (analysis is null)
@@ -112,6 +118,9 @@ public static class AnalysesEndpoints
             .Select(rs => new RoofSegmentDto(rs.Id, rs.GeoJson, rs.AreaM2, rs.Confidence))
             .ToList();
 
+        var f = analysis.BuildingFootprint;
+        var r = analysis.RoofModel;
+
         var dto = new AnalysisDetailsDto(
             analysis.Id,
             analysis.Latitude,
@@ -120,7 +129,15 @@ public static class AnalysesEndpoints
             analysis.Status,
             analysis.FailureReason,
             null,
-            segments
+            segments,
+            f is null ? null : new BuildingFootprintDto(
+                f.GeoJson, f.FootprintAreaM2, f.Source, f.DatasetVersion,
+                f.SelectionMethod, f.MatchDistanceM, f.SelectionConfidence),
+            r is null ? null : new RoofModelDto(
+                r.Method, r.EstimatedRoofSurfaceAreaM2, r.UsableAreaM2,
+                r.TiltDeg, r.AzimuthDegNorthClockwise, r.Confidence),
+            AnalysisNotes.FromJson(analysis.AssumptionsJson),
+            AnalysisNotes.FromJson(analysis.WarningsJson)
         );
 
         if (analysis.SolarSummary is not null)
@@ -134,10 +151,11 @@ public static class AnalysesEndpoints
                     analysis.SolarSummary.PeakSunHoursPerDay,
                     analysis.SolarSummary.EstimatedPanelsFit,
                     analysis.SolarSummary.EstimatedSystemKw,
-                    analysis.SolarSummary.Provider
+                    analysis.SolarSummary.Provider,
+                    PanelCountMethod.AreaHeuristic
                 )
             };
-        }      
+        }
         return Results.Ok(dto);
     }
     internal static async Task<IResult> UpdateStatus(Guid id, UpdateAnalysisStatusRequest request, SolarRoofDbContext dbContext)
@@ -290,13 +308,17 @@ public static class AnalysesEndpoints
         var analysis = await dbContext.Analyses
             .Include(a => a.RoofSegments)
             .Include(a => a.SolarSummary)
+            .Include(a => a.RoofModel)
             .FirstOrDefaultAsync(a => a.Id == id, ct);
 
         if (analysis is null)
             return Results.NotFound();
 
-        // siperfaqja totale nga segmentet ne databaze
-        var totalRoofAreaM2 = analysis.RoofSegments.Sum(s => s.AreaM2);
+        // Segmentet e vizatuara prej perdoruesit kane perparesi mbi vleresimin
+        // e nxjerre; nese s'ka, perdoret siperfaqja e RoofModel.
+        var totalRoofAreaM2 = analysis.RoofSegments.Count > 0
+            ? analysis.RoofSegments.Sum(s => s.AreaM2)
+            : analysis.RoofModel?.UsableAreaM2 ?? 0;
 
         // burimi diellor merret prej solarProvider; llogaritja tjeter osht e njejta
         // qe perdor edhe worker-i — nje kopje e vetme.
@@ -336,9 +358,20 @@ public static class AnalysesEndpoints
                 analysis.SolarSummary.PeakSunHoursPerDay,
                 analysis.SolarSummary.EstimatedPanelsFit,
                 analysis.SolarSummary.EstimatedSystemKw,
-                analysis.SolarSummary.Provider
+                analysis.SolarSummary.Provider,
+                PanelCountMethod.AreaHeuristic
             ),
-            segments
+            segments,
+            null,
+            analysis.RoofModel is null ? null : new RoofModelDto(
+                analysis.RoofModel.Method,
+                analysis.RoofModel.EstimatedRoofSurfaceAreaM2,
+                analysis.RoofModel.UsableAreaM2,
+                analysis.RoofModel.TiltDeg,
+                analysis.RoofModel.AzimuthDegNorthClockwise,
+                analysis.RoofModel.Confidence),
+            AnalysisNotes.FromJson(analysis.AssumptionsJson),
+            AnalysisNotes.FromJson(analysis.WarningsJson)
         );
 
         return Results.Ok(dto);

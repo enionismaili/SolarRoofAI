@@ -28,6 +28,9 @@ namespace SolarRoofAI.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("char(36)");
 
+                    b.Property<string>("AssumptionsJson")
+                        .HasColumnType("longtext");
+
                     b.Property<DateTime?>("CompletedAtUtc")
                         .HasColumnType("datetime(6)");
 
@@ -75,9 +78,95 @@ namespace SolarRoofAI.Api.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<string>("WarningsJson")
+                        .HasColumnType("longtext");
+
                     b.HasKey("Id");
 
                     b.ToTable("Analyses");
+                });
+
+            modelBuilder.Entity("SolarRoofAI.Api.Domain.BuildingFootprint", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("AnalysisId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("DatasetVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<double>("FootprintAreaM2")
+                        .HasColumnType("double");
+
+                    b.Property<string>("GeoJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<double>("MatchDistanceM")
+                        .HasColumnType("double");
+
+                    b.Property<double>("SelectionConfidence")
+                        .HasColumnType("double");
+
+                    b.Property<string>("SelectionMethod")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AnalysisId")
+                        .IsUnique();
+
+                    b.ToTable("AnalysisBuildingFootprints", (string)null);
+                });
+
+            modelBuilder.Entity("SolarRoofAI.Api.Domain.RoofModel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("AnalysisId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<double?>("AzimuthDegNorthClockwise")
+                        .HasColumnType("double");
+
+                    b.Property<string>("Confidence")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<double>("EstimatedRoofSurfaceAreaM2")
+                        .HasColumnType("double");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<double?>("TiltDeg")
+                        .HasColumnType("double");
+
+                    b.Property<double>("UsableAreaM2")
+                        .HasColumnType("double");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AnalysisId")
+                        .IsUnique();
+
+                    b.ToTable("RoofModels");
                 });
 
             modelBuilder.Entity("SolarRoofAI.Api.Domain.RoofSegment", b =>
@@ -142,6 +231,24 @@ namespace SolarRoofAI.Api.Migrations
                     b.ToTable("SolarSummaries");
                 });
 
+            modelBuilder.Entity("SolarRoofAI.Api.Domain.BuildingFootprint", b =>
+                {
+                    b.HasOne("SolarRoofAI.Api.Domain.Analysis", null)
+                        .WithOne("BuildingFootprint")
+                        .HasForeignKey("SolarRoofAI.Api.Domain.BuildingFootprint", "AnalysisId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SolarRoofAI.Api.Domain.RoofModel", b =>
+                {
+                    b.HasOne("SolarRoofAI.Api.Domain.Analysis", null)
+                        .WithOne("RoofModel")
+                        .HasForeignKey("SolarRoofAI.Api.Domain.RoofModel", "AnalysisId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SolarRoofAI.Api.Domain.RoofSegment", b =>
                 {
                     b.HasOne("SolarRoofAI.Api.Domain.Analysis", "Analysis")
@@ -164,6 +271,10 @@ namespace SolarRoofAI.Api.Migrations
 
             modelBuilder.Entity("SolarRoofAI.Api.Domain.Analysis", b =>
                 {
+                    b.Navigation("BuildingFootprint");
+
+                    b.Navigation("RoofModel");
+
                     b.Navigation("RoofSegments");
 
                     b.Navigation("SolarSummary");

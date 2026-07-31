@@ -20,6 +20,29 @@ public record RoofSegmentDto
     double Confidence
 );
 
+/// Konturi 2D i ndertesës. I ndare prej RoofSegmentDto me qellim — shih Domain/BuildingFootprint.
+public record BuildingFootprintDto
+(
+    string GeoJson,
+    double FootprintAreaM2,
+    string Source,
+    string? DatasetVersion,
+    string SelectionMethod,
+    double MatchDistanceM,
+    double SelectionConfidence
+);
+
+/// Vleresimi i nxjerre, me metoden e vet. Tilt/Azimuth jane null kur s'jane te ditur.
+public record RoofModelDto
+(
+    string Method,
+    double EstimatedRoofSurfaceAreaM2,
+    double UsableAreaM2,
+    double? TiltDeg,
+    double? AzimuthDegNorthClockwise,
+    string Confidence
+);
+
 public record AnalysisDetailsDto
 (
     Guid Id,
@@ -29,7 +52,11 @@ public record AnalysisDetailsDto
     string Status,
     string? FailureReason,
     SolarSummaryDto? SolarSummary,
-    List<RoofSegmentDto> RoofSegments
+    List<RoofSegmentDto> RoofSegments,
+    BuildingFootprintDto? Building,
+    RoofModelDto? RoofModel,
+    List<string> Assumptions,
+    List<string> Warnings
 );
 
 public record SolarSummaryDto
@@ -40,7 +67,8 @@ public record SolarSummaryDto
     double PeakSunHoursPerDay,
     int EstimatedPanelsFit,
     double EstimatedSystemKw,
-    string Provider
+    string Provider,
+    string PanelCountMethod
 );
 
 

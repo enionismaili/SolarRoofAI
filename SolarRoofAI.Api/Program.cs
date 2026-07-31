@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SolarRoofAI.Api.Persistence;
 using SolarRoofAI.Api.Endpoints;
 using SolarRoofAI.Api.Services;
+using SolarRoofAI.Api.Services.Geometry;
 using SolarRoofAI.Api.Services.Imagery;
 using SolarRoofAI.Api.Services.Solar;
 using SolarRoofAI.Api.Services.Storage;
@@ -96,6 +97,19 @@ else
     builder.Services.AddSingleton<IImageryStore, LocalFolderImageryStore>();
 }
 
+// ---- Roof geometry (gjurmet e ndertesave) ----
+var footprintSection = builder.Configuration.GetSection(FootprintOptions.SectionName);
+builder.Services.Configure<FootprintOptions>(footprintSection);
+
+var footprints = footprintSection.Get<FootprintOptions>() ?? new FootprintOptions();
+
+if (footprints.Enabled)
+    builder.Services.AddScoped<IRoofGeometryProvider, MySqlFootprintProvider>();
+else
+    builder.Services.AddScoped<IRoofGeometryProvider, FakeRoofGeometryProvider>();
+
+builder.Services.AddHttpClient<FootprintImporter>();
+
 // ---- Solar ----
 builder.Services.Configure<SolarEstimationOptions>(
     builder.Configuration.GetSection(SolarEstimationOptions.SectionName));
@@ -124,11 +138,30 @@ builder.Services.AddSingleton<ISolarEstimator, SolarEstimator>();
 
 var app = builder.Build();
 
+// ---- Komanda e importit ----
+// Nje here, jo endpoint: importi osht i shtrenjte edhe API-ja s'ka ende autentikim,
+// keshtu qe s'guxon me kon i thirrshem prej rrjetit.
+if (args.Contains("import-footprints", StringComparer.OrdinalIgnoreCase))
+{
+    using var scope = app.Services.CreateScope();
+    var importer = scope.ServiceProvider.GetRequiredService<FootprintImporter>();
+
+    var imported = await importer.ImportAsync(CancellationToken.None);
+
+    app.Logger.LogInformation("Import i perfunduar: {Count} gjurme.", imported);
+    return;
+}
+
 app.Logger.LogInformation("Imagery store: {Store}",
     r2.IsConfigured ? "Cloudflare R2" : "local folder (R2 s'osht konfiguruar)");
 
 app.Logger.LogInformation("Solar provider: {Provider}",
     pvgis.Enabled ? $"PVGIS ({pvgis.BaseUrl})" : "fake (Pvgis:Enabled=false)");
+
+app.Logger.LogInformation("Roof geometry: {Provider}",
+    footprints.Enabled
+        ? "Microsoft building footprints (MySQL)"
+        : "fake (Footprints:Enabled=false)");
 
 app.Logger.LogInformation("Imagery provider: {Provider}",
     mapbox.IsConfigured
