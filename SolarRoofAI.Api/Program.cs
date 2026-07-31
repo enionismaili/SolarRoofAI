@@ -94,9 +94,12 @@ app.Logger.LogInformation("Imagery store: {Store}",
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-}
 
-app.UseHttpsRedirection();
+    // Veq ne dev, ku launchSettings e jep nje port HTTPS. Ne container app-i degjon
+    // veq HTTP dhe TLS mbaron te proxy-ja (Cloudflare/nginx); atje ky middleware
+    // s'e gjen dot portin HTTPS edhe veq mbush log-un me warning per cdo kerkese.
+    app.UseHttpsRedirection();
+}
 
 app.MapAnalysesEndpoints();
 

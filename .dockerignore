@@ -1,0 +1,26 @@
+# Build output — ~50 MB dhe rindertohet gjithsesi brenda imazhit
+**/bin/
+**/obj/
+
+# Git history (~30 MB)
+.git/
+.gitignore
+.dockerignore
+
+# IDE
+**/.vs/
+**/.idea/
+**/*.user
+**/*.suo
+
+# Dokumentacion — s'i duhet build-it
+docs/
+*.md
+
+# Imagery e ruajtur lokalisht ne dev
+SolarRoofAI.Api/Storage/
+
+# Secrets s'duhet me hy kurre ne build context
+**/*.pfx
+**/secrets.json
+.env
