@@ -79,7 +79,11 @@ else
 }
 
 // ---- Solar ----
+builder.Services.Configure<SolarEstimationOptions>(
+    builder.Configuration.GetSection(SolarEstimationOptions.SectionName));
+
 builder.Services.AddScoped<ISolarProvider, FakeSolarProvider>();
+builder.Services.AddSingleton<ISolarEstimator, SolarEstimator>();
 
 var app = builder.Build();
 

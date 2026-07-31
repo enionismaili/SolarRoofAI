@@ -269,7 +269,7 @@ public static class AnalysesEndpoints
         return Results.File(legacyBytes, analysis.ImageryContentType ?? "application/octet-stream");
     }
 
-    internal static async Task<IResult> RecalculateSolar(Guid id, SolarRoofDbContext dbContext, SolarRoofAI.Api.Services.Solar.ISolarProvider solarProvider, CancellationToken ct)
+    internal static async Task<IResult> RecalculateSolar(Guid id, SolarRoofDbContext dbContext, SolarRoofAI.Api.Services.Solar.ISolarProvider solarProvider, SolarRoofAI.Api.Services.Solar.ISolarEstimator solarEstimator, CancellationToken ct)
     {
         var analysis = await dbContext.Analyses
             .Include(a => a.RoofSegments)
@@ -282,26 +282,10 @@ public static class AnalysesEndpoints
         // siperfaqja totale nga segmentet ne databaze
         var totalRoofAreaM2 = analysis.RoofSegments.Sum(s => s.AreaM2);
 
-        // peak sun hours merret prej solarProvider (per momentin osht fake), po llogaritja tjeter osht heuristic
+        // peak sun hours merret prej solarProvider (per momentin osht fake); llogaritja
+        // tjeter osht e njejta heuristike qe perdor edhe worker-i — nje kopje e vetme.
         var baseSolar = await solarProvider.EstimateAsync(analysis.Latitude, analysis.Longitude, ct);
-        var peakSunHours = baseSolar.PeakSunHoursPerDay;
-
-        // ---- Heuristic specs (MVP defaults) ----
-        const int panelWatt = 435;
-        const double panelWidthM = 1.134;
-        const double panelHeightM = 1.762;
-
-        const double systemLossesPercent = 14.0; // PVWatts default
-        const double usableAreaFactor = 0.85;
-
-        var usableAreaM2 = Math.Max(0, totalRoofAreaM2) * usableAreaFactor;
-        var panelAreaM2 = panelWidthM * panelHeightM;
-
-        var panels = panelAreaM2 <= 0 ? 0 : (int)Math.Floor(usableAreaM2 / panelAreaM2);
-        var systemKw = panels * (panelWatt / 1000.0);
-
-        var pr = Math.Max(0, 1.0 - (systemLossesPercent / 100.0));
-        var estimatedKwhPerYear = systemKw * peakSunHours * 365.0 * pr;
+        var solar = solarEstimator.EstimateFromArea(totalRoofAreaM2, baseSolar.PeakSunHoursPerDay);
 
         // upsert SolarSummary
         analysis.SolarSummary ??= new SolarRoofAI.Api.Domain.SolarSummary
@@ -309,11 +293,11 @@ public static class AnalysesEndpoints
             AnalysisId = analysis.Id
         };
 
-        analysis.SolarSummary.EstimatedPanelsFit = panels;
-        analysis.SolarSummary.EstimatedSystemKw = Math.Round(systemKw, 2);
-        analysis.SolarSummary.PeakSunHoursPerDay = peakSunHours;
-        analysis.SolarSummary.EstimatedKwhPerYear = Math.Round(estimatedKwhPerYear, 0);
-        analysis.SolarSummary.Provider = "fake-heuristic";
+        analysis.SolarSummary.EstimatedPanelsFit = solar.EstimatedPanelsFit;
+        analysis.SolarSummary.EstimatedSystemKw = solar.EstimatedSystemKw;
+        analysis.SolarSummary.PeakSunHoursPerDay = solar.PeakSunHoursPerDay;
+        analysis.SolarSummary.EstimatedKwhPerYear = solar.EstimatedKwhPerYear;
+        analysis.SolarSummary.Provider = solar.Provider;
 
         await dbContext.SaveChangesAsync(ct);
 
