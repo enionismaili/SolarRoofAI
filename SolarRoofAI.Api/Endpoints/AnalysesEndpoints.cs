@@ -129,11 +129,15 @@ public static class AnalysesEndpoints
         if(string.IsNullOrWhiteSpace(request.Status))
             return Results.BadRequest("Status nuk duhet të jetë bosh.");
 
+        if (!AnalysisStatus.TryNormalize(request.Status, out var status))
+            return Results.BadRequest(
+                $"Status '{request.Status.Trim()}' s'osht valid. Te lejuara: {string.Join(", ", AnalysisStatus.All)}.");
+
         var analysis = await dbContext.Analyses.FirstOrDefaultAsync(a => a.Id == id);
         if (analysis is null)
             return Results.NotFound();
 
-        analysis.Status = request.Status.Trim();
+        analysis.Status = status;
         await dbContext.SaveChangesAsync();
 
         return Results.NoContent();
@@ -164,12 +168,14 @@ public static class AnalysesEndpoints
         if (segments.Count > 0)
             dbContext.RoofSegments.AddRange(segments);
 
-        if(segments.Count > 0)
+        if (segments.Count > 0)
+        {
             analysis.Status = AnalysisStatus.Completed;
             analysis.StartedAtUtc ??= DateTime.UtcNow;
             analysis.CompletedAtUtc = DateTime.UtcNow;
             analysis.FailedAtUtc = null;
             analysis.FailureReason = null;
+        }
 
         await dbContext.SaveChangesAsync();
         return Results.NoContent();
