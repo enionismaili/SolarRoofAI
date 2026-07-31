@@ -15,4 +15,14 @@ public sealed class FakeImageryProvider : IImageryProvider
 
         return Task.FromResult(result);
     }
+
+    public Task<ImageryMetaResult> GetRoofImageryMetaAsync(ImageryRequest request, CancellationToken ct)
+    {
+        return Task.FromResult(new ImageryMetaResult(
+            HasImagery: false,
+            ContentType: "image/png",
+            Source: "fake",
+            CapturedAtUtc: null
+        ));
+    }
 }

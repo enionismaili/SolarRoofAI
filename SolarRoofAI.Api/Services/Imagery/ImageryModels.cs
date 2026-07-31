@@ -14,3 +14,10 @@ public record ImageryResult(
     string Source,
     string? Attribution
 );
+
+public record ImageryMetaResult(
+    bool HasImagery,
+    string? ContentType,
+    string Source,
+    DateTime? CapturedAtUtc
+);
