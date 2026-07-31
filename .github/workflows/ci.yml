@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Nje run i vetem per degë: push-i i ri e anulon te vjetrin.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore SolarRoofAI.sln
+
+      # -warnaserror: build-i osht ne 0 warning sot. Nese nje bump i SDK-se ose i nje
+      # pakete e prish, hiqe kete flag — mos e hiq testin.
+      - name: Build
+        run: dotnet build SolarRoofAI.sln --configuration Release --no-restore -warnaserror
+
+      # Testet s'kane nevoje as per DB as per rrjet: PVGIS edhe Mapbox jane te stub-uar,
+      # gjeometria perdor fixtures lokale.
+      - name: Test
+        run: dotnet test SolarRoofAI.Tests/SolarRoofAI.Tests.csproj --configuration Release --no-build --verbosity normal
+
+      - name: Install dotnet-ef
+        run: dotnet tool install --global dotnet-ef --version "10.*"
+
+      # Kap rastin kur nje entitet ndryshohet po s'shtohet migrimi.
+      # S'kerkon DB: design-time factory bie ne nje placeholder connection string.
+      - name: Kontrollo migrimet e papritura
+        run: dotnet ef migrations has-pending-model-changes --project SolarRoofAI.Api --configuration Release --no-build
+
+      # Testi qe s'e kap as build-i as `dotnet test`: a ndertohet host-i fare.
+      # Nje celes i gabuar ne appsettings e rrezon app-in ne startup edhe kalon
+      # i padukshem neper te dyja hapat e mesiperm — ka ndodh.
+      #
+      # Boot-on pa DB sepse Program.cs perdor ServerVersion eksplicit ne vend te
+      # AutoDetect. Provider-at fiken qe te mos preket rrjeti.
+      - name: Smoke test — a boot-on app-i
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+          ASPNETCORE_URLS: http://127.0.0.1:5080
+          ConnectionStrings__DefaultConnection: "Server=127.0.0.1;Port=3306;Database=ci;User=ci;Password=ci"
+          Footprints__Enabled: "false"
+          Pvgis__Enabled: "false"
+          Mapbox__Enabled: "false"
+        run: |
+          set -uo pipefail
+
+          dotnet run --project SolarRoofAI.Api --configuration Release \
+            --no-build --no-launch-profile > startup.log 2>&1 &
+          APP_PID=$!
+
+          ok=0
+          for _ in $(seq 1 30); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              echo "::error::Procesi vdiq gjate startup-it."
+              cat startup.log
+              exit 1
+            fi
+            if curl -fs "http://127.0.0.1:5080/" -o /dev/null; then
+              ok=1
+              break
+            fi
+            sleep 2
+          done
+
+          kill "$APP_PID" 2>/dev/null || true
+          wait "$APP_PID" 2>/dev/null || true
+
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::App-i s'u pergjigj brenda 60 sekondave."
+            cat startup.log
+            exit 1
+          fi
+
+          if grep -qi "Unhandled exception" startup.log; then
+            echo "::error::Unhandled exception gjate startup-it."
+            cat startup.log
+            exit 1
+          fi
+
+          echo "Startup OK — host-i u ndertua edhe '/' ktheu 200."
+
+      - name: Ngarko log-un e startup-it
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startup-log
+          path: startup.log
+          if-no-files-found: ignore
