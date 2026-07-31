@@ -11,7 +11,8 @@ namespace SolarRoofAI.Api.Endpoints;
 
 public static class AnalysesEndpoints
 {
-    public static IEndpointRouteBuilder MapAnalysesEndpoints(this IEndpointRouteBuilder app)    
+    /// Kthen grupin, jo builder-in, qe thirresi t'i shtoje konventa si RequireAuthorization.
+    public static RouteGroupBuilder MapAnalysesEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/analyses").WithTags("Analyses");
 
@@ -28,7 +29,7 @@ public static class AnalysesEndpoints
         group.MapGet("/{id:guid}/status", GetStatus);
         group.MapGet("/{id:guid}/events", GetEvents);
 
-        return app;
+        return group;
     }
 
     internal static async Task<IResult> Create(CreateAnalysisRequest request, SolarRoofDbContext dbContext, IAnalysisQueue queue)

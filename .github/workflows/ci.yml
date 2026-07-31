@@ -73,6 +73,9 @@ jobs:
           Footprints__Enabled: "false"
           Pvgis__Enabled: "false"
           Mapbox__Enabled: "false"
+          # Ne Production app-i refuzon me u ngritur pa celesa. Ky osht i perkohshem,
+          # veq per kete run — s'osht secret edhe s'jep qasje askund.
+          Auth__ApiKeys__0: "ci-smoke-key"
         run: |
           set -uo pipefail
 
@@ -93,6 +96,18 @@ jobs:
             fi
             sleep 2
           done
+
+          # Endpoint-et e analizave duhet me kon te mbyllura pa API key.
+          if [ "$ok" -eq 1 ]; then
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:5080/api/analyses" || echo "000")
+            if [ "$code" != "401" ]; then
+              echo "::error::/api/analyses ktheu $code pa API key; pritej 401."
+              cat startup.log
+              kill "$APP_PID" 2>/dev/null || true
+              exit 1
+            fi
+            echo "Auth OK — /api/analyses ktheu 401 pa celes."
+          fi
 
           kill "$APP_PID" 2>/dev/null || true
           wait "$APP_PID" 2>/dev/null || true

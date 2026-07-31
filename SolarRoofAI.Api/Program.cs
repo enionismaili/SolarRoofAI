@@ -6,7 +6,12 @@ using SolarRoofAI.Api.Services;
 using SolarRoofAI.Api.Services.Geometry;
 using SolarRoofAI.Api.Services.Imagery;
 using SolarRoofAI.Api.Services.Solar;
+using SolarRoofAI.Api.Services.Auth;
+using SolarRoofAI.Api.Services.Health;
 using SolarRoofAI.Api.Services.Storage;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -136,6 +141,69 @@ else
 
 builder.Services.AddSingleton<ISolarEstimator, SolarEstimator>();
 
+// ---- Auth (§12) ----
+var authSection = builder.Configuration.GetSection(ApiKeyOptions.SectionName);
+builder.Services.Configure<ApiKeyOptions>(authSection);
+
+var auth = authSection.Get<ApiKeyOptions>() ?? new ApiKeyOptions();
+
+// Nje API e hapur pa dashje ne prodhim osht ma keq se nje deploy qe deshton zhurmshem.
+if (auth.Enabled && !auth.HasKeys && !builder.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException(
+        "Auth osht i aktivizuar po s'ka asnje API key. Vendos Auth__ApiKeys__0=<celes> " +
+        "(ose Auth__Enabled=false, veq nese e din cka po bon).");
+}
+
+builder.Services
+    .AddAuthentication(ApiKeyAuthenticationHandler.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(
+        ApiKeyAuthenticationHandler.SchemeName, _ => { });
+
+builder.Services.AddAuthorization();
+
+// ---- Rate limiting (§12.3) ----
+var rateSection = builder.Configuration.GetSection(RateLimitOptions.SectionName);
+builder.Services.Configure<RateLimitOptions>(rateSection);
+
+var rate = rateSection.Get<RateLimitOptions>() ?? new RateLimitOptions();
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    {
+        if (!rate.Enabled)
+            return RateLimitPartition.GetNoLimiter("off");
+
+        // Health-checks kurre s'kufizohen: nje 429 mbi /health e bind orkestruesin
+        // se container-i osht i semure edhe e vret pa nevoje.
+        var path = context.Request.Path;
+
+        if (path.StartsWithSegments("/health"))
+            return RateLimitPartition.GetNoLimiter("health");
+
+        // Ndaje sipas API key-t kur ka, perndryshe sipas IP-se.
+        var partition = context.Request.Headers[auth.HeaderName].ToString();
+
+        if (string.IsNullOrWhiteSpace(partition))
+            partition = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+        return RateLimitPartition.GetFixedWindowLimiter(partition, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = Math.Max(1, rate.PermitLimit),
+            Window = TimeSpan.FromSeconds(Math.Max(1, rate.WindowSeconds)),
+            QueueLimit = Math.Max(0, rate.QueueLimit),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+        });
+    });
+});
+
+// ---- Health checks ----
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
+
 var app = builder.Build();
 
 // ---- Komanda e importit ----
@@ -163,6 +231,12 @@ app.Logger.LogInformation("Roof geometry: {Provider}",
         ? "Microsoft building footprints (MySQL)"
         : "fake (Footprints:Enabled=false)");
 
+app.Logger.LogInformation("Auth: {Auth}",
+    auth.Enabled ? $"API key ({auth.ApiKeys.Count(k => !string.IsNullOrWhiteSpace(k))} celesa)" : "FIKUR");
+
+app.Logger.LogInformation("Rate limit: {Limit}",
+    rate.Enabled ? $"{rate.PermitLimit}/{rate.WindowSeconds}s" : "FIKUR");
+
 app.Logger.LogInformation("Imagery provider: {Provider}",
     mapbox.IsConfigured
         ? $"Mapbox ({mapbox.StyleOwner}/{mapbox.StyleId}, retina={mapbox.Retina})"
@@ -179,12 +253,30 @@ if (app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
-app.MapAnalysesEndpoints();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+
+// Endpoint-et e analizave kerkojne API key.
+app.MapAnalysesEndpoints().RequireAuthorization();
+
+// Liveness: a osht gjalle procesi. S'prek DB-ne, keshtu qe nje DB poshte
+// s'shkakton ri-startim te panevojshem te container-it.
+app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = _ => false
+}).AllowAnonymous();
+
+// Readiness: a mundet app-i me sherbye kerkesa reale (DB e arritshme).
+app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+}).AllowAnonymous();
 
 app.MapGet("/", () => Results.Ok(new {
     name = "SolarRoofAI.Api",
     status = "running",
     utc = DateTime.UtcNow
-}));
+})).AllowAnonymous();
 
 app.Run();
