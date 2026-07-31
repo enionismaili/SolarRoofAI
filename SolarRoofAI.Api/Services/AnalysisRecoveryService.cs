@@ -10,10 +10,14 @@ namespace SolarRoofAI.Api.Services;
 ///
 /// Ne startup asnje analize s'mundet me kon realisht ne procesim, prandaj cdo rresht
 /// `Processing` osht i mbetur — kthehet ne `Pending` dhe ri-vendoset ne queue.
+/// Osht BackgroundService, jo IHostedService: recovery-ja S'GUXON me e bllokuar
+/// startup-in. Me e pritur ate ne StartAsync do te thoshte qe nje DB e paarritshme
+/// e mban app-in pa degjuar fare — edhe me EnableRetryOnFailure ajo pritje zgjat
+/// minuta, jo sekonda. App-i duhet me u ngritur edhe kur DB-ja osht poshte.
 public sealed class AnalysisRecoveryService(
     IServiceScopeFactory scopeFactory,
     IAnalysisQueue queue,
-    ILogger<AnalysisRecoveryService> logger) : IHostedService
+    ILogger<AnalysisRecoveryService> logger) : BackgroundService
 {
     public async Task<int> RecoverAsync(CancellationToken ct)
     {
@@ -46,11 +50,15 @@ public sealed class AnalysisRecoveryService(
         return pendingIds.Count;
     }
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Ktheje kontrollin menjehere te host-i, qe Kestrel-i te filloje me degju
+        // pa e pritur DB-ne.
+        await Task.Yield();
+
         try
         {
-            await RecoverAsync(cancellationToken);
+            await RecoverAsync(stoppingToken);
         }
         catch (Exception ex)
         {
@@ -58,6 +66,4 @@ public sealed class AnalysisRecoveryService(
             logger.LogError(ex, "Recovery n'startup deshtoi; analizat 'Pending' mbesin ne pritje.");
         }
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
