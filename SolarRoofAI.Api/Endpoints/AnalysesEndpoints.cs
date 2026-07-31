@@ -64,11 +64,24 @@ public static class AnalysesEndpoints
 
         return Results.Created($"/api/analyses/{analysis.Id}", dto);
     }
-    internal static async Task<IResult> List(SolarRoofDbContext dbContext)
+    internal const int DefaultPageSize = 20;
+    internal const int MaxPageSize = 100;
+
+    internal static async Task<IResult> List(SolarRoofDbContext dbContext, int? page, int? pageSize)
     {
-        var items = await dbContext.Analyses
-            .AsNoTracking()
+        // Clamp ne vend te 400-s: nje liste s'ka pse me thye klientin per parametra te keqij.
+        var currentPage = page is null or < 1 ? 1 : page.Value;
+        var size = pageSize is null or < 1 ? DefaultPageSize : Math.Min(pageSize.Value, MaxPageSize);
+
+        var query = dbContext.Analyses.AsNoTracking();
+
+        var totalCount = await query.CountAsync();
+
+        var items = await query
             .OrderByDescending(a => a.CreatedAtUtc)
+            .ThenByDescending(a => a.Id)          // rend stabil kur CreatedAtUtc perputhet
+            .Skip((currentPage - 1) * size)
+            .Take(size)
             .Select(a => new AnalysisListItem
             (
                 a.Id,
@@ -79,7 +92,10 @@ public static class AnalysesEndpoints
                 a.RoofSegments.Count
             ))
             .ToListAsync();
-        return Results.Ok(items);
+
+        var totalPages = (int)Math.Ceiling(totalCount / (double)size);
+
+        return Results.Ok(new PagedResult<AnalysisListItem>(items, currentPage, size, totalCount, totalPages));
     }
     internal static async Task<IResult> GetById(Guid id, SolarRoofDbContext dbContext)
     {

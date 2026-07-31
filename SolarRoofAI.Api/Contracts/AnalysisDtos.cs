@@ -66,3 +66,11 @@ public record AnalysisStatusDto
 public record UpdateAnalysisStatusRequest(string Status);
 public record CreateRoofSegmentRequest(string GeoJson, double AreaM2, double Confidence);
 public record UpsertRoofSegmentsRequest(List<CreateRoofSegmentRequest> RoofSegments);
+
+public record PagedResult<T>(
+    IReadOnlyList<T> Items,
+    int Page,
+    int PageSize,
+    int TotalCount,
+    int TotalPages
+);
