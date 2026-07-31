@@ -45,7 +45,25 @@ builder.Services.Configure<LocalImageryOptions>(opt =>
     opt.Path = Path.Combine(builder.Environment.ContentRootPath,
         builder.Configuration.GetValue<string>("Imagery:LocalPath") ?? "Assets/home.png");
 });
-builder.Services.AddScoped<IImageryProvider, LocalFileImageryProvider>();
+
+var mapboxSection = builder.Configuration.GetSection(MapboxOptions.SectionName);
+builder.Services.Configure<MapboxOptions>(mapboxSection);
+
+var mapbox = mapboxSection.Get<MapboxOptions>() ?? new MapboxOptions();
+
+if (mapbox.IsConfigured)
+{
+    builder.Services.AddHttpClient<IImageryProvider, MapboxImageryProvider>(client =>
+    {
+        client.BaseAddress = new Uri(mapbox.BaseUrl);
+        client.Timeout = TimeSpan.FromSeconds(Math.Max(1, mapbox.TimeoutSeconds) + 5);
+    });
+}
+else
+{
+    // Pa token -> foto lokale, qe dev-i te vazhdoje pa u bllokuar.
+    builder.Services.AddScoped<IImageryProvider, LocalFileImageryProvider>();
+}
 
 // ---- Imagery store (ku ruhet imazhi) ----
 var r2Section = builder.Configuration.GetSection(R2Options.SectionName);
@@ -111,6 +129,11 @@ app.Logger.LogInformation("Imagery store: {Store}",
 
 app.Logger.LogInformation("Solar provider: {Provider}",
     pvgis.Enabled ? $"PVGIS ({pvgis.BaseUrl})" : "fake (Pvgis:Enabled=false)");
+
+app.Logger.LogInformation("Imagery provider: {Provider}",
+    mapbox.IsConfigured
+        ? $"Mapbox ({mapbox.StyleOwner}/{mapbox.StyleId}, retina={mapbox.Retina})"
+        : "local file (Mapbox:AccessToken s'osht vendosur)");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
