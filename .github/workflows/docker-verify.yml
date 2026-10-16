@@ -1,0 +1,70 @@
+name: Docker verification
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build existing production Dockerfile
+        run: docker build --pull --tag solarroof-ci:verify .
+      - name: Start isolated Production container
+        run: |
+          set -euo pipefail
+          # No outbound connectivity from this disposable runtime network.
+          docker network create --internal solarroof-ci
+          docker run --detach --name solarroof-ci --network solarroof-ci \
+            --publish 127.0.0.1:5081:8080 \
+            --env ASPNETCORE_ENVIRONMENT=Production \
+            --env 'ConnectionStrings__DefaultConnection=Server=127.0.0.1;Port=1;Database=ci;User=ci;Password=ci;Connection Timeout=1' \
+            --env Footprints__Enabled=false \
+            --env Pvgis__Enabled=false \
+            --env Mapbox__Enabled=false \
+            --env Auth__ApiKeys__0=disposable-container-ci-key \
+            solarroof-ci:verify
+      - name: Verify HTTP, non-root process and storage permissions
+        run: |
+          set -euo pipefail
+          ready=0
+          for _ in $(seq 1 30); do
+            test "$(docker inspect --format '{{.State.Running}}' solarroof-ci)" = true
+            if [ "$(curl --max-time 3 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5081/ || true)" = 200 ]; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = 1
+          test "$(curl --max-time 5 -s -o /tmp/liveness -w '%{http_code}' http://127.0.0.1:5081/health)" = 200
+          test "$(cat /tmp/liveness)" = Healthy
+          test "$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5081/api/analyses)" = 401
+          test "$(docker inspect --format '{{.Config.User}}' solarroof-ci)" = app
+          test "$(docker exec solarroof-ci id -un)" = app
+          uid=$(docker exec solarroof-ci id -u)
+          test "$uid" -ne 0
+          process_uid=$(docker exec solarroof-ci awk '/^Uid:/ {print $2}' /proc/1/status)
+          test "$process_uid" = "$uid"
+          docker exec solarroof-ci test -w /app/Storage
+          echo "PASS: / 200, /health Healthy, /api/analyses 401; app UID $uid; storage writable"
+          # Readiness is intentionally not required: no database is provisioned.
+      - name: Container diagnostics on failure
+        if: failure()
+        run: docker logs solarroof-ci 2>&1 || true
+      - name: Remove disposable container and network
+        if: always()
+        run: |
+          docker rm --force --volumes solarroof-ci 2>/dev/null || true
+          docker network rm solarroof-ci 2>/dev/null || true
