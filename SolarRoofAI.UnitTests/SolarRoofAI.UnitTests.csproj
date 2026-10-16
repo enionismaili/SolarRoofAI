@@ -21,5 +21,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="..\SolarRoofAI.Api\SolarRoofAI.Api.csproj" />
+    <ProjectReference Include="../SolarRoofAI.Application/SolarRoofAI.Application.csproj" />
+    <ProjectReference Include="../SolarRoofAI.Domain/SolarRoofAI.Domain.csproj" />
   </ItemGroup>
 </Project>
