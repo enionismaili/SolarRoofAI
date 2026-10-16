@@ -1,0 +1,54 @@
+name: Database audit verification
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['mysql:8.0', 'mariadb:10.11']
+    services:
+      source:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-audit-root
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd "mysqladmin ping --silent -h 127.0.0.1 -uroot -pdisposable-audit-root"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify audit with synthetic data and SELECT-only account
+        env:
+          AUDIT_CI_PORT: ${{ job.services.source.ports[3306] }}
+        run: |
+          set -euo pipefail
+          mysql --version
+          python3 tests/database-audit/verify.py
+      - name: Service diagnostics on failure
+        if: failure()
+        env:
+          SERVICE_ID: ${{ job.services.source.id }}
+        run: docker logs "$SERVICE_ID"
+      - name: Remove temporary credential files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/audit-reader.cnf" "$RUNNER_TEMP/audit-admin.cnf"
+      # Service databases/containers/volumes are destroyed by the Actions runner.

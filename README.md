@@ -102,3 +102,10 @@ The solution now separates API, Application, Domain and Infrastructure as a prag
 modular monolith. PostgreSQL/PostGIS with EF Core 10, TickerQ, React with TypeScript,
 Identity and hosting changes remain separate future work. The current MySQL/Pomelo
 providers, queue, HTTP contracts and migrations are preserved.
+
+## PostgreSQL readiness
+
+The application still uses MySQL/MariaDB. [Migration planning](docs/migration/README.md)
+describes isolated PostGIS spatial checks, Docker image verification, synthetic
+read-only source-audit tests and the future cutover/recovery checklist. These GitHub-hosted
+workflows prepare for migration; they do not change the active provider or deploy anything.
