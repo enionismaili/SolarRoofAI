@@ -34,12 +34,13 @@ and Application → Domain. Domain has no project or package dependencies. Histo
 ## Build and test
 
 Install the .NET 10 SDK and Git. Initial restore needs access to NuGet.
-Docker, database credentials and external API keys are not needed to build or test.
+Docker, database credentials and external API keys are not needed to build or test
+the existing application solution. The isolated PostgreSQL suite is described below.
 
 ```sh
 dotnet restore SolarRoofAI.sln
-dotnet build -c Release
-dotnet test -c Release
+dotnet build SolarRoofAI.sln -c Release
+dotnet test SolarRoofAI.sln -c Release
 ```
 
 To run individual suites:
@@ -56,9 +57,10 @@ They do not verify persistence, readiness, external providers or background proc
 The existing regression suite uses in-memory SQLite and stub HTTP handlers; SQLite
 results do not establish MySQL/MariaDB transaction or migration compatibility.
 
-Database-specific integration coverage is deferred to the separate PostgreSQL/PostGIS
-migration, when its test database and migration checks can be introduced together.
-No Testcontainers or Docker requirement is added here.
+The separate `SolarRoofAI.PostgreSql.slnx` verifies an isolated EF Core 10/PostgreSQL
+schema against disposable PostgreSQL 17/PostGIS 3.5 in hosted CI. It does not change
+the active MySQL provider. See [schema ownership, commands and safety](docs/migration/postgresql-schema.md).
+Use explicit solution paths; Docker is still unnecessary on the MacBook.
 
 ## Running the API
 
