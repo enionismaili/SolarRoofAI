@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Options;
 using SolarRoofAI.Api.Services.Solar;
 
-namespace SolarRoofAI.Tests;
+namespace SolarRoofAI.UnitTests;
 
 public class SolarEstimatorTests
 {

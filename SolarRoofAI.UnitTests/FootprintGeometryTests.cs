@@ -1,7 +1,7 @@
 using SolarRoofAI.Api.Services.Geometry;
 using SolarRoofAI.Api.Services.Solar;
 
-namespace SolarRoofAI.Tests;
+namespace SolarRoofAI.UnitTests;
 
 public class FootprintGeometryTests
 {

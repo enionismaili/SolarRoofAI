@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 
 # Nje run i vetem per degë: push-i i ri e anulon te vjetrin.
 concurrency:
@@ -49,7 +50,7 @@ jobs:
       # Testet s'kane nevoje as per DB as per rrjet: PVGIS edhe Mapbox jane te stub-uar,
       # gjeometria perdor fixtures lokale.
       - name: Test
-        run: dotnet test SolarRoofAI.Tests/SolarRoofAI.Tests.csproj --configuration Release --no-build --verbosity normal
+        run: dotnet test SolarRoofAI.sln --configuration Release --no-build --verbosity normal
 
       - name: Install dotnet-ef
         run: dotnet tool install --global dotnet-ef --version "10.*"

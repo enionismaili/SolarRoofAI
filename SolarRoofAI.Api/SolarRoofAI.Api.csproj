@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="SolarRoofAI.Tests" />
+    <InternalsVisibleTo Include="SolarRoofAI.IntegrationTests" />
   </ItemGroup>
 
   <ItemGroup>
