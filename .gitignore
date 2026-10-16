@@ -490,3 +490,26 @@ $RECYCLE.BIN/
 # Test project build output
 [Bb]in/
 [Oo]bj/
+
+# Local environment and secrets (examples may be shared without credentials)
+.env.*
+!.env.example
+!.env.sample
+secrets.json
+appsettings.Local.json
+appsettings.*.Local.json
+*.pem
+*.key
+
+# Local databases and reports
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+coverage/
+
+# Frontend build/cache output
+**/dist/
+**/.vite/
+**/.next/
