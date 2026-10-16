@@ -1,0 +1,58 @@
+name: PostGIS readiness
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgis-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spatial-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgis:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: solarroof_spatial_ci
+          POSTGRES_USER: spatial_ci
+          POSTGRES_PASSWORD: disposable-spatial-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U spatial_ci -d solarroof_spatial_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify PostGIS twice with fresh sessions
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgis.ports[5432] }}
+          PGDATABASE: solarroof_spatial_ci
+          PGUSER: spatial_ci
+          PGPASSWORD: disposable-spatial-ci-only
+        run: |
+          set -euo pipefail
+          # Ubuntu runners provide psql; fail clearly if the runner image changes.
+          psql --version
+          psql -X --set=ON_ERROR_STOP=1 --command='SELECT 1 AS connection_ok'
+          psql -X --set=ON_ERROR_STOP=1 --command='CREATE EXTENSION IF NOT EXISTS postgis'
+          psql -X --set=ON_ERROR_STOP=1 --file=tests/postgis/smoke.sql
+          psql -X --set=ON_ERROR_STOP=1 --file=tests/postgis/smoke.sql
+          test "$(psql -XAt --set=ON_ERROR_STOP=1 --command="SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'spatial_ref_sys'")" = 0
+      - name: Database diagnostics on failure
+        if: failure()
+        env:
+          SERVICE_ID: ${{ job.services.postgis.id }}
+        run: docker logs "$SERVICE_ID"
+      # GitHub Actions removes the service container/network and its anonymous
+      # volumes in the job teardown, including on failure. SQL fixtures roll back.
