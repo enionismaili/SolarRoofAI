@@ -33,4 +33,10 @@
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="../SolarRoofAI.Application/SolarRoofAI.Application.csproj" />
+    <ProjectReference Include="../SolarRoofAI.Infrastructure/SolarRoofAI.Infrastructure.csproj" />
+    <ProjectReference Include="../SolarRoofAI.Domain/SolarRoofAI.Domain.csproj" />
+  </ItemGroup>
+
 </Project>

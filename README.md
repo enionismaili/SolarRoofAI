@@ -17,13 +17,19 @@ real roof segmentation, shading analysis and geometric panel placement are not i
 | Path | Purpose |
 | --- | --- |
 | `SolarRoofAI.sln` | Tracked solution; run build/test commands from this directory |
-| `SolarRoofAI.Api/` | Existing application, domain types, services and migrations |
-| `SolarRoofAI.UnitTests/` | Deterministic geometry and solar estimation tests |
+| `SolarRoofAI.Api/` | HTTP host, composition root, MySQL persistence, migrations and background processing |
+| `SolarRoofAI.Application/` | Analysis orchestration, provider contracts and calculations |
+| `SolarRoofAI.Domain/` | Entities, statuses, failure/warning codes and domain models |
+| `SolarRoofAI.Infrastructure/` | Independent external-service, local-file and fake adapters |
+| `SolarRoofAI.UnitTests/` | Geometry, solar estimation and architecture dependency tests |
 | `SolarRoofAI.IntegrationTests/` | Real HTTP pipeline tests using ASP.NET Core TestServer |
 | `SolarRoofAI.Tests/` | Existing regression suite: SQLite persistence/worker tests and stubbed provider tests |
 
-The projects are siblings. Test sources are outside the API project's compile glob;
-no `src/` move or namespace reorganization is needed for this foundation PR.
+The projects are siblings and deploy as one ASP.NET Core application. Project references
+enforce API → Application/Infrastructure/Domain, Infrastructure → Application/Domain,
+and Application → Domain. Domain has no project or package dependencies. Historical
+`SolarRoofAI.Api.*` namespaces are retained deliberately; see
+[architecture boundaries and transitional exceptions](docs/architecture.md).
 
 ## Build and test
 
@@ -36,7 +42,7 @@ dotnet build -c Release
 dotnet test -c Release
 ```
 
-To run only the new suites:
+To run individual suites:
 
 ```sh
 dotnet test SolarRoofAI.UnitTests -c Release
@@ -92,7 +98,7 @@ does not match the documented MariaDB 10.2 deployment, and a prior database veri
 found MyISAM tables, which cannot roll back transactions. SQLite and HTTP tests do not
 resolve or certify those production database behaviors.
 
-PR 2 will address solution organization into API, Application, Domain and Infrastructure
-as a pragmatic modular monolith. PostgreSQL/PostGIS with EF Core 10, TickerQ, React with
-TypeScript, Identity and hosting changes remain separate future work. The current
-MySQL/Pomelo providers, queue, HTTP contracts and migrations are preserved in PR 1.
+The solution now separates API, Application, Domain and Infrastructure as a pragmatic
+modular monolith. PostgreSQL/PostGIS with EF Core 10, TickerQ, React with TypeScript,
+Identity and hosting changes remain separate future work. The current MySQL/Pomelo
+providers, queue, HTTP contracts and migrations are preserved.
