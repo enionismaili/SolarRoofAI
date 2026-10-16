@@ -24,6 +24,7 @@
     <ProjectReference Include="..\SolarRoofAI.Api\SolarRoofAI.Api.csproj" />
     <ProjectReference Include="../SolarRoofAI.Application/SolarRoofAI.Application.csproj" />
     <ProjectReference Include="../SolarRoofAI.Domain/SolarRoofAI.Domain.csproj" />
+    <ProjectReference Include="../SolarRoofAI.Infrastructure/SolarRoofAI.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

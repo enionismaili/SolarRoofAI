@@ -8,4 +8,12 @@
     <ProjectReference Include="../SolarRoofAI.Application/SolarRoofAI.Application.csproj" />
     <ProjectReference Include="../SolarRoofAI.Domain/SolarRoofAI.Domain.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" Version="4.0.101.6" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.10" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.10" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.10" />
+    <!-- Previously supplied implicitly by the Web SDK. -->
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
 </Project>

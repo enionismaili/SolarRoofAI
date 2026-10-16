@@ -8,7 +8,9 @@ WORKDIR /src
 # derisa te ndryshojne dependencies, jo sa here qe preket nje .cs.
 COPY SolarRoofAI.sln .
 COPY SolarRoofAI.Api/SolarRoofAI.Api.csproj SolarRoofAI.Api/
-COPY SolarRoofAI.Tests/SolarRoofAI.Tests.csproj SolarRoofAI.Tests/
+COPY SolarRoofAI.Application/SolarRoofAI.Application.csproj SolarRoofAI.Application/
+COPY SolarRoofAI.Domain/SolarRoofAI.Domain.csproj SolarRoofAI.Domain/
+COPY SolarRoofAI.Infrastructure/SolarRoofAI.Infrastructure.csproj SolarRoofAI.Infrastructure/
 RUN dotnet restore SolarRoofAI.Api/SolarRoofAI.Api.csproj
 
 COPY . .
