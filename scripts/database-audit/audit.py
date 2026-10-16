@@ -3,9 +3,11 @@
 import argparse
 import configparser
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 APP_TABLES = ("Analyses", "RoofSegments", "SolarSummaries", "AnalysisBuildingFootprints", "RoofModels")
@@ -56,14 +58,20 @@ class Client:
         if Path(defaults_file).stat().st_mode & 0o077:
             raise ValueError('Client file must be accessible only by its owner')
         self.command = [executable, '--defaults-file=' + str(Path(defaults_file).resolve()),
-                        '--no-login-paths', '--protocol=TCP', '--binary-mode=1',
+                        '--protocol=TCP', '--binary-mode=1',
                         '--batch', '--local-infile=0', '--connect-timeout=5', '--database=' + database]
         self.timeout = timeout
 
     def query(self, sql):
         # SQL via stdin, credentials via protected file; never shell interpolation.
-        result = subprocess.run(self.command, input=select_only(sql) + ';\n', text=True,
-                                capture_output=True, timeout=self.timeout, check=False)
+        # MySQL 8.0 lacks --no-login-paths. Its documented alternate-login-file
+        # variable points into an owner-only temporary directory with no login
+        # file. Never inherit an operator's .mylogin.cnf or redirect HOME.
+        with tempfile.TemporaryDirectory(prefix='solarroof-audit-') as directory:
+            environment = os.environ.copy()
+            environment['MYSQL_TEST_LOGIN_FILE'] = str(Path(directory) / 'absent-login.cnf')
+            result = subprocess.run(self.command, input=select_only(sql) + ';\n', text=True,
+                                    capture_output=True, timeout=self.timeout, check=False, env=environment)
         if result.returncode:
             code = re.search(r'ERROR (\d+)', result.stderr)
             raise RuntimeError('Database SELECT failed' + (f' (code {code[1]})' if code else ''))
@@ -179,7 +187,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--defaults-file', required=True, help='Protected [client] file; SELECT-only account')
     parser.add_argument('--database', required=True, help='Schema explicitly authorized for audit')
-    parser.add_argument('--client', default='mysql', help='MySQL client executable supporting --no-login-paths (also connects to MariaDB)')
+    parser.add_argument('--client', default='mysql', help='MySQL client executable (also connects to MariaDB)')
     parser.add_argument('--metadata-only', action='store_true', help='Skip application row scans')
     parser.add_argument('--timeout', type=int, default=30, help='Client timeout per query in seconds; not a server query limit')
     args = parser.parse_args()

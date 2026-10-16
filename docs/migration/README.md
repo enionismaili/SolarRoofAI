@@ -41,8 +41,8 @@ performance or index-plan selection. Comparison against existing MySQL/C# select
 belongs to PR #5. The extension is enabled in the disposable service before testing.
 
 The Docker smoke disables external providers, uses an unreachable container-loopback
-MySQL endpoint and a disposable API key. Its internal Docker network blocks outbound
-access. `/` must return 200, `/health` 200/Healthy and unauthenticated `/api/analyses`
+MySQL endpoint and a disposable API key. A dedicated disposable bridge publishes HTTP only on runner loopback; no production
+credentials are supplied. `/` must return 200, `/health` 200/Healthy and unauthenticated `/api/analyses`
 401. It checks the configured `app` user, PID 1's effective UID and writable
 `/app/Storage`. Database-dependent `/health/ready` is not required to succeed.
 

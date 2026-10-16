@@ -24,8 +24,9 @@ jobs:
       - name: Start isolated Production container
         run: |
           set -euo pipefail
-          # No outbound connectivity from this disposable runtime network.
-          docker network create --internal solarroof-ci
+          # Dedicated disposable bridge; expose HTTP only on runner loopback.
+          # External providers are disabled and no production credentials exist.
+          docker network create solarroof-ci
           docker run --detach --name solarroof-ci --network solarroof-ci \
             --publish 127.0.0.1:5081:8080 \
             --env ASPNETCORE_ENVIRONMENT=Production \
@@ -47,7 +48,10 @@ jobs:
             fi
             sleep 2
           done
-          test "$ready" = 1
+          if [ "$ready" != 1 ]; then
+            echo "::error::Container did not return HTTP 200 on runner loopback within 60 seconds"
+            exit 1
+          fi
           test "$(curl --max-time 5 -s -o /tmp/liveness -w '%{http_code}' http://127.0.0.1:5081/health)" = 200
           test "$(cat /tmp/liveness)" = Healthy
           test "$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5081/api/analyses)" = 401
@@ -55,8 +59,8 @@ jobs:
           test "$(docker exec solarroof-ci id -un)" = app
           uid=$(docker exec solarroof-ci id -u)
           test "$uid" -ne 0
-          process_uid=$(docker exec solarroof-ci awk '/^Uid:/ {print $2}' /proc/1/status)
-          test "$process_uid" = "$uid"
+          process_uid=$(docker exec solarroof-ci awk '/^Uid:/ {print $2 ":" $3}' /proc/1/status)
+          test "$process_uid" = "$uid:$uid"
           docker exec solarroof-ci test -w /app/Storage
           echo "PASS: / 200, /health Healthy, /api/analyses 401; app UID $uid; storage writable"
           # Readiness is intentionally not required: no database is provisioned.
