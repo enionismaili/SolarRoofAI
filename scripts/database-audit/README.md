@@ -22,6 +22,12 @@ FILE, EXECUTE, PROCESS, write, schema-change or grant privileges are needed. The
 operator must confirm coverage: invisible objects are indistinguishable from absent
 ones, so a restricted report is never proof that an object does not exist.
 
+Key metadata comes directly from KEY_COLUMN_USAGE: a referenced table identifies an
+FK, PRIMARY identifies the primary key, and other key constraints are unique keys.
+MariaDB can hide TABLE_CONSTRAINTS from SELECT-only accounts, so the audit deliberately
+avoids joining against that table. It does not request additional write privileges
+to obtain metadata. The unchanged FK/PK assertions run on both server families.
+
 The source tables scanned are Analyses, RoofSegments, SolarSummaries,
 AnalysisBuildingFootprints and RoofModels. EF migration IDs and versions are metadata
 and are also returned. BuildingFootprints receives **metadata estimates only**, in
