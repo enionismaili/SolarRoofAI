@@ -37,7 +37,8 @@ not audit tools: they create disposable fixtures and verify privileges.
 
 ## Later authorized use
 
-Requirements: Python 3.10+ and the mysql or mariadb CLI. No Python packages, Docker
+Requirements: Python 3.10+ and a MySQL CLI supporting `--no-login-paths` (including
+the Ubuntu CI client). This client also connects to MariaDB servers. No Python packages, Docker
 or application connection strings are required. Use an operator-created file outside
 the repository with mode 0600 and only a `[client]` section:
 
@@ -50,9 +51,13 @@ password=YOUR_PASSWORD
 # Add client-appropriate TLS verification settings for a remote connection.
 ```
 
-Only host, port, user, password and documented TLS fields are allowed; init-command
+Explicit host, port, user and password and owner-only file permissions are required.
+Only those fields and documented TLS fields are allowed; init-command
 and local-infile are rejected. The client is invoked without a shell, with the
-explicit defaults file first, and local-infile disabled. Never pass a password on
+explicit defaults file first, TCP, binary batch mode and local-infile disabled.
+`--no-login-paths` prevents a local `.mylogin.cnf` from silently overriding the
+selected host/account even when a defaults file is supplied. Multiline options are
+rejected so an indented init-command cannot bypass configuration validation. Never pass a password on
 the command line or commit the file. Verify the selected client and its TLS options
 against the target server before use; use certificate verification for remote access.
 
@@ -68,7 +73,8 @@ python3 scripts/database-audit/audit.py \
   --database YOUR_AUTHORIZED_SCHEMA
 ```
 
-For MariaDB CLI, add `--client mariadb`. `--timeout 30` bounds each client invocation;
+Use `--client /path/to/mysql` for a non-default executable. Unsupported clients fail
+closed rather than retrying without the login-path safeguard. `--timeout 30` bounds each client invocation;
 it is **not** a guaranteed server-side query execution limit. Disconnect/cancellation
 may not stop server work immediately. Schedule scans appropriately and arrange an
 operator-managed server query limit if necessary. The tool does not issue SET or

@@ -34,6 +34,20 @@ def main():
         subprocess.run(root_command, input=(Path(__file__).with_name('fixture.sql')).read_text(),
                        text=True, check=True, capture_output=True)
 
+        invalid = directory / 'audit-invalid.cnf'
+        try:
+            for extra in ['init-command=DELETE FROM Analyses\n', '  init-command=DELETE FROM Analyses\n']:
+                invalid.write_text(reader.read_text() + extra)
+                invalid.chmod(0o600)
+                try:
+                    audit.Client('mysql', invalid, 'audit_full')
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError('Unsafe client configuration accepted')
+        finally:
+            invalid.unlink(missing_ok=True)
+
         # Exact snapshots ONLY of synthetic fixture rows; kept in memory, never logged.
         # SELECT compares all columns, including blobs and nullable fields, not just counts.
         def snapshot():

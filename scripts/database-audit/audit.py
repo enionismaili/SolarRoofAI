@@ -49,7 +49,14 @@ class Client:
         }
         if config.sections() != ['client'] or config.defaults() or set(config['client']) - allowed:
             raise ValueError('Use only a [client] section with connection/TLS options')
+        if any('\n' in value for value in config['client'].values()):
+            raise ValueError('Multiline client options are not permitted')
+        if not all(config['client'].get(key, '').strip() for key in ('host', 'port', 'user', 'password')):
+            raise ValueError('Explicit host, port, user and password are required')
+        if Path(defaults_file).stat().st_mode & 0o077:
+            raise ValueError('Client file must be accessible only by its owner')
         self.command = [executable, '--defaults-file=' + str(Path(defaults_file).resolve()),
+                        '--no-login-paths', '--protocol=TCP', '--binary-mode=1',
                         '--batch', '--local-infile=0', '--connect-timeout=5', '--database=' + database]
         self.timeout = timeout
 
@@ -172,7 +179,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--defaults-file', required=True, help='Protected [client] file; SELECT-only account')
     parser.add_argument('--database', required=True, help='Schema explicitly authorized for audit')
-    parser.add_argument('--client', default='mysql', help='mysql or mariadb client executable')
+    parser.add_argument('--client', default='mysql', help='MySQL client executable supporting --no-login-paths (also connects to MariaDB)')
     parser.add_argument('--metadata-only', action='store_true', help='Skip application row scans')
     parser.add_argument('--timeout', type=int, default=30, help='Client timeout per query in seconds; not a server query limit')
     args = parser.parse_args()
