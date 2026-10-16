@@ -1,8 +1,9 @@
 # PostgreSQL readiness and migration plan
 
-PR #3 prepares reproducible checks and planning. **MySQL/MariaDB remains authoritative
-and the application still uses EF Core 9/Pomelo.** There is no production Npgsql,
-PostgreSQL migration, schema change, dataset import, imagery movement or deployment.
+PR #3 introduced reproducible checks and planning. PR #4 adds an
+[isolated PostgreSQL schema and EF Core 10 tooling](postgresql-schema.md).
+**MySQL/MariaDB remains authoritative and the application still uses EF Core 9/Pomelo.**
+No production database/schema change, dataset import, imagery movement or deployment occurs.
 The four production assemblies and existing `ci.yml` are unchanged.
 
 ## Readiness checks
@@ -10,6 +11,7 @@ The four production assemblies and existing `ci.yml` are unchanged.
 | Workflow | Isolated scope |
 | --- | --- |
 | `ci.yml` | Existing 129 .NET tests, Release build, MySQL EF model drift, Production startup |
+| `postgres-schema-ci.yml` | Isolated EF Core 10 schema, fresh PostgreSQL migrations, round trips, constraints and model drift |
 | `postgis-ci.yml` | `postgis/postgis:17-3.5`, PostgreSQL 17/PostGIS 3.5; synthetic spatial SQL twice |
 | `docker-verify.yml` | Real existing Dockerfile build; disposable Production container, HTTP/auth/non-root/storage checks |
 | `database-audit-ci.yml` | SELECT-only audit on synthetic MySQL 8.0 and MariaDB 10.11 services |
@@ -52,8 +54,9 @@ credentials are supplied. `/` must return 200, `/health` 200/Healthy and unauthe
    rehearse restoration before migration work.
 2. Provision an isolated PostgreSQL/PostGIS target with explicitly approved versions,
    access controls and storage/recovery configuration.
-3. Establish a **new provider-specific EF migration baseline** when the production
-   provider change is approved. Do not reinterpret the existing MySQL migration chain
+3. PR #4 establishes a **new provider-specific EF migration baseline** in isolated
+   tooling; production provider adoption still requires separate approval. Do not reinterpret
+   the existing MySQL migration chain
    as PostgreSQL DDL or mark old migrations as applied without a reviewed strategy.
 4. Migrate historical application data, preserving identifiers, relationships,
    timestamps, statuses, recorded assumptions and original results.

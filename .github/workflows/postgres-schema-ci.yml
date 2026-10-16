@@ -1,0 +1,92 @@
+name: PostgreSQL schema
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-schema-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgis:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: solarroof_pg_test_bootstrap
+          POSTGRES_USER: schema_ci
+          POSTGRES_PASSWORD: disposable-schema-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U schema_ci -d solarroof_pg_test_bootstrap"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore isolated graph
+        run: dotnet restore SolarRoofAI.PostgreSql.slnx
+      - name: Build isolated graph with warnings as errors
+        run: dotnet build SolarRoofAI.PostgreSql.slnx --configuration Release --no-restore -warnaserror
+      - name: Verify schema against fresh disposable PostgreSQL databases
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgis.ports[5432] }}
+          PGDATABASE: solarroof_pg_test_bootstrap
+          PGUSER: schema_ci
+          PGPASSWORD: disposable-schema-ci-only
+        run: |
+          set -euo pipefail
+          export SOLARROOF_PG_TEST_CONNECTION="Host=$PGHOST;Port=$PGPORT;Database=$PGDATABASE;Username=$PGUSER;Password=$PGPASSWORD"
+          dotnet test SolarRoofAI.PostgreSql.slnx --configuration Release --no-build --logger 'trx;LogFileName=postgres-schema.trx' --results-directory TestResults
+      - name: Verify model drift and reproducible review SQL without a database connection
+        run: |
+          set -euo pipefail
+          dotnet tool install dotnet-ef --tool-path "$RUNNER_TEMP/pg-ef" --version 10.0.13
+          "$RUNNER_TEMP/pg-ef/dotnet-ef" migrations has-pending-model-changes \
+            --project tooling/SolarRoofAI.PostgreSql.Schema \
+            --startup-project tooling/SolarRoofAI.PostgreSql.Schema \
+            --context PostgreSqlDbContext --configuration Release --no-build
+          "$RUNNER_TEMP/pg-ef/dotnet-ef" migrations script \
+            --project tooling/SolarRoofAI.PostgreSql.Schema \
+            --startup-project tooling/SolarRoofAI.PostgreSql.Schema \
+            --context PostgreSqlDbContext --configuration Release --no-build \
+            --output "$RUNNER_TEMP/initial-postgresql.sql"
+          diff -u docs/migration/initial-postgresql.sql "$RUNNER_TEMP/initial-postgresql.sql"
+      - name: Verify fixture cleaned up owned databases
+        if: always()
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgis.ports[5432] }}
+          PGDATABASE: solarroof_pg_test_bootstrap
+          PGUSER: schema_ci
+          PGPASSWORD: disposable-schema-ci-only
+        run: |
+          set -euo pipefail
+          test "$(psql -XAt --set=ON_ERROR_STOP=1 --command="SELECT count(*) FROM pg_database WHERE datname ~ '^solarroof_pg_test_' AND datname <> 'solarroof_pg_test_bootstrap'")" = 0
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-schema-tests
+          path: TestResults/*.trx
+          if-no-files-found: ignore
+      - name: Service diagnostics on failure
+        if: failure()
+        env:
+          SERVICE_ID: ${{ job.services.postgis.id }}
+        run: docker logs "$SERVICE_ID"
+      # The fixture drops only databases it created. GitHub tears down the whole
+      # service container, its network and volumes, including failed/cancelled jobs.
