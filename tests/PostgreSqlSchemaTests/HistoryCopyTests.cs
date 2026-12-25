@@ -217,8 +217,9 @@ public sealed class HistoryCopyTests(DisposablePostgreSql postgres, DisposableHi
     public async Task Damaged_data_is_reported_and_nothing_is_written(string damage, string table, string column, ProblemKind kind)
     {
         await source.AnalysisAsync(Id(1));
-        // The damaged Id must not also orphan these.
-        if (table != "Analyses")
+        // Rows of a damaged analysis must not reach PostgreSQL either: it would stop the copy
+        // before the report. Only a damaged Id would orphan them.
+        if ((table, column) != ("Analyses", "Id"))
         {
             await source.InsertAsync("RoofSegments", ("Id", Id(11).ToString()), ("AnalysisId", Id(1).ToString()), ("GeoJson", "{}"), ("AreaM2", 1d), ("Confidence", 1d));
             await source.InsertAsync("RoofModels", ("Id", Id(12).ToString()), ("AnalysisId", Id(1).ToString()), ("Method", "segmented"), ("EstimatedRoofSurfaceAreaM2", 1d), ("UsableAreaM2", 1d), ("Confidence", "low"));

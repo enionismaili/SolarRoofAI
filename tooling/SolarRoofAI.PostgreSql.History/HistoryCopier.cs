@@ -56,6 +56,10 @@ public sealed class HistoryCopier(HistorySource source, NpgsqlDataSource target,
 
             await foreach (var row in GoodRowsAsync(table, analyses, report, ct))
             {
+                // Nothing will be kept, so only read on to complete the report. Writing on could fail:
+                // rows of a rejected analysis have no analysis in PostgreSQL.
+                if (report.Problems.Count > 0) continue;
+
                 await copy.StartRowAsync(ct);
                 for (var i = 0; i < row.Length; i++)
                     if (row[i] is { } value) await copy.WriteAsync(value, table.Columns[i].TargetType, ct);
