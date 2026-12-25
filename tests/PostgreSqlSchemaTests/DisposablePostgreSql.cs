@@ -30,6 +30,13 @@ public sealed class DisposablePostgreSql : IAsyncLifetime
     public PostgreSqlDbContext CreateContext(string? connection = null)
         => new(PostgreSqlDbContextFactory.CreateOptions(connection ?? Connection));
 
+    public NpgsqlDataSource CreateDataSource()
+    {
+        var builder = new NpgsqlDataSourceBuilder(Connection);
+        builder.UseNetTopologySuite();
+        return builder.Build();
+    }
+
     public async Task<string> CreateMigratedDatabase()
     {
         var name = PostgreSqlDbContextFactory.DatabasePrefix + Guid.NewGuid().ToString("N");

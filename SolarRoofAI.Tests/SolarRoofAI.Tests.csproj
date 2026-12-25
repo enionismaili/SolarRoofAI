@@ -27,4 +27,9 @@
     <ProjectReference Include="../SolarRoofAI.Infrastructure/SolarRoofAI.Infrastructure.csproj" />
   </ItemGroup>
 
+  <!-- Te njejtat raste i provon edhe PostgreSQL-i: shih tests/footprint-parity/README.md. -->
+  <ItemGroup>
+    <None Include="..\tests\footprint-parity\*" LinkBase="footprint-parity" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

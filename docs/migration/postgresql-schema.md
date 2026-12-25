@@ -14,10 +14,14 @@ SolarRoofAI.sln                         SolarRoofAI.PostgreSql.slnx
   three existing test projects           tests/PostgreSqlSchemaTests
 ```
 
+The [reference import](footprint-import.md) later added `tooling/SolarRoofAI.PostgreSql.Footprints`
+to the PostgreSQL solution. It references Application, for the existing footprint geometry
+code, and this schema library. The schema library itself still references Domain only.
+
 The new class library references Domain only. Its DbContext, design-time factory,
 configurations, reference dataset model and migrations belong to that library. The
-separate solution contains exactly that library, Domain and the new tests. It is not
-referenced by any existing production or test project. No API startup host is used:
+separate solution contained exactly that library, Domain and the new tests in PR #4. It
+is not referenced by any existing production or test project. No API startup host is used:
 the class-library design-time factory works directly with `dotnet-ef`.
 
 Explicit package pins in the new tooling:
@@ -110,8 +114,8 @@ out-of-range geometries. This is an intentional implementation choice permitted 
 the explicit-constraints requirement.
 
 Constraints cannot establish whether coordinates labeled 4326 actually came from
-that CRS. PR #5 must validate source CRS and coordinate order, reject unknown sources,
-and explicitly transform verified non-4326 input rather than relabel it. Extent checks
+that CRS. The [reference import](footprint-import.md) has to validate source CRS and
+coordinate order, reject unknown sources, and explicitly transform verified non-4326 input rather than relabel it. Extent checks
 catch gross errors, not every swapped-axis or misidentified-CRS case. Do not repair
 invalid geometries silently. Handle antimeridian/polar data and dataset validation as
 part of import design; the current fixtures exercise small synthetic polygons.
@@ -121,7 +125,7 @@ EF and the ADO.NET spatial plugin through `UseNetTopologySuite()`.
 Keeping GeoJSON and binary Geometry duplicates coordinate information, adds row/TOAST,
 backup and I/O costs, and the GiST adds index storage. The exact overhead depends on
 vertex counts and compression; it is not necessarily exactly twice the original size.
-PR #5 import benchmarks must measure it before any removal/normalization decision.
+The [import measurements](footprint-import.md#measurements) give the actual sizes.
 The baseline does not enforce equivalence between the original GeoJSON and Geometry;
 import validation must establish that correspondence and the metric area provenance.
 
@@ -216,8 +220,9 @@ required. CI also checks model drift and byte-for-byte regeneration of the SQL a
 
 ## Remaining work and limits
 
-- PR #5: reference import, deduplication, source CRS/GeoJSON validation, area provenance,
-  representative query/index benchmarks, provider selection parity and integration.
+- Reference import, deduplication, CRS/GeoJSON validation, area provenance, benchmarks and
+  selection parity: done on synthetic data, see [footprint import](footprint-import.md).
+  Importing the real dataset and using PostGIS from the API remain.
 - PR #6: source inventory, GUID/timezone decisions, historical copy validation, imagery
   compatibility, transaction/recovery rehearsal and cutover/rollback planning.
 - No production connection, provider switch, startup migration, new lifecycle/revision

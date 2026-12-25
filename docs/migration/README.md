@@ -40,7 +40,8 @@ invalid polygons, mismatched SRIDs and explicit detection of unknown SRID 0.
 There is no degree-to-meter assumption or new production candidate ranking rule.
 The tiny fixtures establish function/index creation readiness, not large-dataset
 performance or index-plan selection. Comparison against existing MySQL/C# selection
-belongs to PR #5. The extension is enabled in the disposable service before testing.
+is covered by the [footprint import](footprint-import.md). The extension is enabled in the
+disposable service before testing.
 
 The Docker smoke disables external providers, uses an unreachable container-loopback
 MySQL endpoint and a disposable API key. A dedicated disposable bridge publishes HTTP only on runner loopback; no production
