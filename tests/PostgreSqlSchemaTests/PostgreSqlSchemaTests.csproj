@@ -7,6 +7,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../tooling/SolarRoofAI.PostgreSql.Footprints/SolarRoofAI.PostgreSql.Footprints.csproj" />
     <ProjectReference Include="../../tooling/SolarRoofAI.PostgreSql.Schema/SolarRoofAI.PostgreSql.Schema.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -14,5 +15,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../footprint-parity/*" LinkBase="footprint-parity" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

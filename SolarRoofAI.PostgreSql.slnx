@@ -1,5 +1,7 @@
 <Solution>
+  <Project Path="SolarRoofAI.Application/SolarRoofAI.Application.csproj" />
   <Project Path="SolarRoofAI.Domain/SolarRoofAI.Domain.csproj" />
+  <Project Path="tooling/SolarRoofAI.PostgreSql.Footprints/SolarRoofAI.PostgreSql.Footprints.csproj" />
   <Project Path="tooling/SolarRoofAI.PostgreSql.Schema/SolarRoofAI.PostgreSql.Schema.csproj" />
   <Project Path="tests/PostgreSqlSchemaTests/PostgreSqlSchemaTests.csproj" />
 </Solution>
