@@ -17,6 +17,8 @@ SolarRoofAI.sln                         SolarRoofAI.PostgreSql.slnx
 The [reference import](footprint-import.md) later added `tooling/SolarRoofAI.PostgreSql.Footprints`
 to the PostgreSQL solution. It references Application, for the existing footprint geometry
 code, and this schema library. The schema library itself still references Domain only.
+The [history copy](history-copy.md) added `tooling/SolarRoofAI.PostgreSql.History`, which
+references Infrastructure for the image stores and MySqlConnector for reading the source.
 
 The new class library references Domain only. Its DbContext, design-time factory,
 configurations, reference dataset model and migrations belong to that library. The
@@ -71,7 +73,10 @@ Fluent mapping overrides the retained Domain `[Column(TypeName = "LONGBLOB")]` o
 ImageryBytes with `bytea`. Object key/content type/source/attribution/capture timestamp
 remain intact. No imagery read, move, backfill or deletion is performed.
 
-### Historical UUID and UTC decisions are still PR #6 work
+### Historical UUID and UTC decisions
+
+The decisions are recorded in [history copy](history-copy.md#decisions). They still have to be
+checked against the real data. The reasons they were needed:
 
 PostgreSQL UUIDs are not a MySQL binary-GUID conversion strategy. Audit the source
 representation, byte ordering, validity, duplicates and FK relationships before
@@ -193,8 +198,9 @@ need a new descriptive migration name and refreshed review SQL.
 
 ### Disposable integration execution only
 
-The dedicated workflow provisions `postgis/postgis:17-3.5`, sets
-`SOLARROOF_PG_TEST_CONNECTION` to its dynamically mapped loopback service, and runs:
+The dedicated workflow provisions `postgis/postgis:17-3.5` and `mariadb:10.2`, sets
+`SOLARROOF_PG_TEST_CONNECTION` and `SOLARROOF_SOURCE_TEST_CONNECTION` to their dynamically
+mapped loopback services, and runs:
 
 ```sh
 dotnet test SolarRoofAI.PostgreSql.slnx --configuration Release --no-build
@@ -223,8 +229,9 @@ required. CI also checks model drift and byte-for-byte regeneration of the SQL a
 - Reference import, deduplication, CRS/GeoJSON validation, area provenance, benchmarks and
   selection parity: done, see [footprint import](footprint-import.md). The real Kosovo files
   were used in a disposable database only. Using PostGIS from the API remains.
-- PR #6: source inventory, GUID/timezone decisions, historical copy validation, imagery
-  compatibility, transaction/recovery rehearsal and cutover/rollback planning.
+- "PR #6": GUID/timezone decisions, historical copy, imagery compatibility and recovery were
+  rehearsed on test data, see [history copy](history-copy.md). The inventory of the real source,
+  a way back after the switch, and the cutover itself remain.
 - No production connection, provider switch, startup migration, new lifecycle/revision
   entities, tenant model, infrastructure provisioning, image publishing or deployment.
 - The image tag can receive upstream changes; CI asserts major versions. Synthetic tests

@@ -1,5 +1,8 @@
 # Future cutover and rollback checklist
 
+The [history copy](history-copy.md) was rehearsed on test data only. That ticks no box below:
+each item is about the real source.
+
 This is a planning checklist, not permission to execute a cutover. Assign owners,
 maintenance window, expected duration, stop/go criteria and a tested rollback point.
 Record evidence for each item; do not infer readiness from successful CI alone.

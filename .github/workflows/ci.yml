@@ -60,6 +60,13 @@ jobs:
       - name: Kontrollo migrimet e papritura
         run: dotnet ef migrations has-pending-model-changes --project SolarRoofAI.Api --configuration Release --no-build
 
+      # Prova e kopjimit ne PostgreSQL (postgres-schema-ci.yml) e nderton burimin prej
+      # ketij skedari. Nese shtohet migrim, gjeneroje perseri — shih docs/migration/history-copy.md.
+      - name: Kontrollo skemen e burimit per proven e kopjimit
+        run: |
+          dotnet ef migrations script --project SolarRoofAI.Api --configuration Release --no-build --output "$RUNNER_TEMP/source-schema.sql"
+          diff -u tests/history-copy/source-schema.sql "$RUNNER_TEMP/source-schema.sql"
+
       # Testi qe s'e kap as build-i as `dotnet test`: a ndertohet host-i fare.
       # Nje celes i gabuar ne appsettings e rrezon app-in ne startup edhe kalon
       # i padukshem neper te dyja hapat e mesiperm — ka ndodh.
