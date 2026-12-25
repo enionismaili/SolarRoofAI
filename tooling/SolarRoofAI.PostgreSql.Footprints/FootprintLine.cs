@@ -17,7 +17,7 @@ public enum Rejection
     /// <summary>Away from the tile it was published in: swapped axes, or not longitude/latitude.</summary>
     OutsideTile,
     ZeroArea,
-    /// <summary>PostGIS ST_IsValid says no, e.g. a self-intersection. Never repaired.</summary>
+    /// <summary>Crosses itself, and repairing it would change its area.</summary>
     InvalidGeometry
 }
 

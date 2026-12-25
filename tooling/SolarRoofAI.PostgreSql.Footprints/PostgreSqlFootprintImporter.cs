@@ -35,6 +35,8 @@ public sealed record TileImport(string Region, string QuadKey, string? DatasetVe
     public int Inserted { get; init; }
     /// <summary>Same polygon more than once in the file.</summary>
     public int Repeated { get; init; }
+    /// <summary>Outline crossed itself. Stored with a repaired geometry and its original text and area.</summary>
+    public int Repaired { get; init; }
     /// <summary>Polygon already stored, by an earlier run or by the neighbouring region's file.</summary>
     public int AlreadyStored { get; init; }
     public IReadOnlyDictionary<Rejection, int> Rejected { get; init; } = new Dictionary<Rejection, int>();
@@ -122,10 +124,22 @@ public sealed partial class PostgreSqlFootprintImporter(
 
         await ExecuteAsync("ANALYZE staging;");
 
+        // PostGIS cannot store an outline that crosses itself, and without the building a lookup
+        // there would answer with its neighbour. The repaired shape is only for the index: the
+        // answer comes from the original text and area. A repair that changes the area means the
+        // outline itself is wrong, so that building is rejected.
+        var repaired = await ChangeAsync("""
+            UPDATE staging s SET geom = r.geom
+            FROM (SELECT line, ST_CollectionExtract(ST_MakeValid(geom), 3) AS geom
+                  FROM staging WHERE NOT ST_IsValid(geom)) r
+            WHERE s.line = r.line AND ST_IsValid(r.geom)
+              AND s.area BETWEEN 0.98 * ST_Area(r.geom::geography) AND 1.02 * ST_Area(r.geom::geography);
+            """);
+
         var invalid = await ChangeAsync("DELETE FROM staging WHERE NOT ST_IsValid(geom);");
         if (invalid > 0) rejected[Rejection.InvalidGeometry] = invalid;
 
-        result = result with { Lines = lines, Rejected = rejected };
+        result = result with { Lines = lines, Repaired = repaired, Rejected = rejected };
         if (lines == 0 || rejected.Values.Sum() > lines * options.MaxRejectedShare) return result;
 
         // "=" on geometry compares every coordinate in order, so only exact copies go.

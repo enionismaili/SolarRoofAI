@@ -221,8 +221,8 @@ required. CI also checks model drift and byte-for-byte regeneration of the SQL a
 ## Remaining work and limits
 
 - Reference import, deduplication, CRS/GeoJSON validation, area provenance, benchmarks and
-  selection parity: done on synthetic data, see [footprint import](footprint-import.md).
-  Importing the real dataset and using PostGIS from the API remain.
+  selection parity: done, see [footprint import](footprint-import.md). The real Kosovo files
+  were used in a disposable database only. Using PostGIS from the API remains.
 - PR #6: source inventory, GUID/timezone decisions, historical copy validation, imagery
   compatibility, transaction/recovery rehearsal and cutover/rollback planning.
 - No production connection, provider switch, startup migration, new lifecycle/revision

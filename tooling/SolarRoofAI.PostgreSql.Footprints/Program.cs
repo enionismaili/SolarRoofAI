@@ -45,7 +45,7 @@ async Task<int> ImportAsync()
     var clock = Stopwatch.StartNew();
     var tiles = await new PostgreSqlFootprintImporter(database, http, options).ImportAsync(t =>
         Console.WriteLine($"{t.Region} {t.QuadKey} {t.DatasetVersion ?? "(no version)"}: {t.Status}, {t.Lines} lines, " +
-            $"{t.Inserted} inserted, {t.AlreadyStored} already stored, {t.Repeated} repeated, " +
+            $"{t.Inserted} inserted, {t.AlreadyStored} already stored, {t.Repeated} repeated, {t.Repaired} repaired, " +
             $"rejected: {(t.Rejected.Count == 0 ? "none" : string.Join(", ", t.Rejected.Select(r => $"{r.Key} {r.Value}")))}"));
 
     Console.WriteLine($"{tiles.Count} tiles, {tiles.Sum(t => t.Inserted)} inserted in {clock.Elapsed.TotalSeconds:F1} s.");
