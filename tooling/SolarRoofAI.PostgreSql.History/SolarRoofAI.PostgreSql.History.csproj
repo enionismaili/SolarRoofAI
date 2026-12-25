@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Infrastructure supplies the image stores the API uses. -->
+    <ProjectReference Include="../../SolarRoofAI.Infrastructure/SolarRoofAI.Infrastructure.csproj" />
+    <ProjectReference Include="../SolarRoofAI.PostgreSql.Schema/SolarRoofAI.PostgreSql.Schema.csproj" />
+    <!-- Same version as the API. Pomelo has no EF Core 10 release, so the source is read without EF. -->
+    <PackageReference Include="MySqlConnector" Version="2.6.2" />
+  </ItemGroup>
+</Project>

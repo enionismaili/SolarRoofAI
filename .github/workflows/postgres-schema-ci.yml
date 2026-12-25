@@ -31,6 +31,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
+      # Same version as the real source server. Only the history copy tests use it.
+      mariadb:
+        image: mariadb:10.2
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-history-ci-only
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: solarroof_source_test_bootstrap
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd "mysqladmin ping --silent -h 127.0.0.1 -uroot -pdisposable-history-ci-only"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -40,8 +54,10 @@ jobs:
         run: dotnet restore SolarRoofAI.PostgreSql.slnx
       - name: Build isolated graph with warnings as errors
         run: dotnet build SolarRoofAI.PostgreSql.slnx --configuration Release --no-restore -warnaserror
-      - name: Verify schema against fresh disposable PostgreSQL databases
+      - name: Verify schema, footprint import and history copy against fresh disposable databases
         env:
+          SOURCE_PORT: ${{ job.services.mariadb.ports[3306] }}
+          SOURCE_PASSWORD: disposable-history-ci-only
           PGHOST: 127.0.0.1
           PGPORT: ${{ job.services.postgis.ports[5432] }}
           PGDATABASE: solarroof_pg_test_bootstrap
@@ -50,6 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           export SOLARROOF_PG_TEST_CONNECTION="Host=$PGHOST;Port=$PGPORT;Database=$PGDATABASE;Username=$PGUSER;Password=$PGPASSWORD"
+          export SOLARROOF_SOURCE_TEST_CONNECTION="Server=127.0.0.1;Port=$SOURCE_PORT;Database=solarroof_source_test_bootstrap;User=root;Password=$SOURCE_PASSWORD"
           dotnet test SolarRoofAI.PostgreSql.slnx --configuration Release --no-build --logger 'trx;LogFileName=postgres-schema.trx' --results-directory TestResults
       - name: Verify model drift and reproducible review SQL without a database connection
         run: |
@@ -87,6 +104,9 @@ jobs:
         if: failure()
         env:
           SERVICE_ID: ${{ job.services.postgis.id }}
-        run: docker logs "$SERVICE_ID"
+          SOURCE_ID: ${{ job.services.mariadb.id }}
+        run: |
+          docker logs "$SERVICE_ID"
+          docker logs "$SOURCE_ID"
       # The fixture drops only databases it created. GitHub tears down the whole
       # service container, its network and volumes, including failed/cancelled jobs.

@@ -11,7 +11,7 @@ The four production assemblies and existing `ci.yml` are unchanged.
 | Workflow | Isolated scope |
 | --- | --- |
 | `ci.yml` | Existing 129 .NET tests, Release build, MySQL EF model drift, Production startup |
-| `postgres-schema-ci.yml` | Isolated EF Core 10 schema, fresh PostgreSQL migrations, round trips, constraints and model drift |
+| `postgres-schema-ci.yml` | Isolated EF Core 10 schema, fresh PostgreSQL migrations, round trips, constraints and model drift; footprint import; history copy from MariaDB 10.2 |
 | `postgis-ci.yml` | `postgis/postgis:17-3.5`, PostgreSQL 17/PostGIS 3.5; synthetic spatial SQL twice |
 | `docker-verify.yml` | Real existing Dockerfile build; disposable Production container, HTTP/auth/non-root/storage checks |
 | `database-audit-ci.yml` | SELECT-only audit on synthetic MySQL 8.0 and MariaDB 10.11 services |
@@ -61,6 +61,7 @@ credentials are supplied. `/` must return 200, `/health` 200/Healthy and unauthe
    as PostgreSQL DDL or mark old migrations as applied without a reviewed strategy.
 4. Migrate historical application data, preserving identifiers, relationships,
    timestamps, statuses, recorded assumptions and original results.
+   [Rehearsed on test data](history-copy.md).
 5. Reimport the Microsoft reference dataset into PostGIS with recorded provenance.
 6. Reconcile records, relationships, imagery, geometry semantics and application
    behavior, including errors/recovery and interrupted jobs.
