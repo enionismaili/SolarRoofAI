@@ -42,7 +42,9 @@ CDLA-Permissive-2.0: ruajtja, perdorimi komercial edhe ML-ja jane te lejuara.
 
 - Importi osht **~57 MB i kompresuar / 737,149 rreshta** per Kosoven.
 - Ekzekutohet **nje here**, me `dotnet run --project SolarRoofAI.Api -- import-footprints`.
-- **Kurre per kerkese.** Importuesi i kapercen tile-at qe ekzistojne.
+- **Kurre per kerkese.** Nese nderpritet, ekzekutoje perseri: i shkarkon skedaret prape
+  (~57 MB) edhe shton veq rreshtat qe mungojne. S'fshin asgje.
+- Tile-at me version tjeter te dataset-it i le si jane, me nje warning ne log.
 
 ### Cloudflare R2
 
