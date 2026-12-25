@@ -30,6 +30,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.OpenApi" Version="2.7.6" />
+    <!-- Pomelo 9.0.0 e sjell 2.4.0, qe ka GHSA-473q-m89c-ghf8 (e rregulluar ne 2.6.1). -->
+    <PackageReference Include="MySqlConnector" Version="2.6.2" />
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
   </ItemGroup>
 
