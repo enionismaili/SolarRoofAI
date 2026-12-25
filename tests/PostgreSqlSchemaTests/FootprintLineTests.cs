@@ -25,6 +25,7 @@ public sealed class FootprintLineTests
         { """{"type":"Feature","geometry":{"type":"Pol""", Rejection.MalformedJson },
         { "20.79,42.75", Rejection.MalformedJson },
         { """{"type":"Feature","geometry":null}""", Rejection.UnsupportedType },
+        { """{"type":"Feature","geometry":{"type":123,"coordinates":[]}}""", Rejection.UnsupportedType },
         { FootprintTiles.Feature("[20.79,42.75]", "Point"), Rejection.UnsupportedType },
         { FootprintTiles.Feature($"[[{Square}]]", "MultiPolygon"), Rejection.UnsupportedType },
         { FootprintTiles.Feature("[]"), Rejection.BadCoordinates },
@@ -39,6 +40,8 @@ public sealed class FootprintLineTests
         { FootprintTiles.Feature("[[[20.79,42.75],[20.7901,42.75],[20.79,42.75],[20.79,42.75]]]"), Rejection.ZeroArea },
         { FootprintTiles.Feature($"[{Square}]", extra: ""","crs":{"type":"name","properties":{"name":"EPSG:3857"}}"""), Rejection.UnknownCrs },
         { FootprintTiles.Feature($"[{Square}]", extra: ""","crs":null"""), Rejection.UnknownCrs },
+        // Half a surrogate pair passes JSON syntax and fails only when the name is read.
+        { FootprintTiles.Feature($"[{Square}]", extra: ""","crs":{"type":"name","properties":{"name":"\ud800"}}"""), Rejection.MalformedJson },
         { FootprintTiles.Feature($"[{Square}]", extra: ""","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:OGC:1.3:CRS84"}}"""), null },
     };
 

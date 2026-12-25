@@ -38,37 +38,44 @@ public sealed record FootprintLine(Polygon Geometry, string GeoJson, double Area
 
     public static (FootprintLine? Line, Rejection? Rejection) Parse(string text, Envelope tile)
     {
-        JsonDocument document;
-        try { document = JsonDocument.Parse(text); }
-        catch (JsonException) { return (null, Rejection.MalformedJson); }
-
-        using (document)
+        try
         {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return (null, Rejection.MalformedJson);
-
-            var geometry = root.TryGetProperty("geometry", out var inner) ? inner : root;
-            if (geometry.ValueKind != JsonValueKind.Object) return (null, Rejection.UnsupportedType);
-
-            if (!HasKnownCrs(root) || !HasKnownCrs(geometry)) return (null, Rejection.UnknownCrs);
-
-            if (!geometry.TryGetProperty("type", out var type) || !type.ValueEquals("Polygon"))
-                return (null, Rejection.UnsupportedType);
-
-            if (ReadRings(geometry) is not { } rings) return (null, Rejection.BadCoordinates);
-
-            var polygon = Factory.CreatePolygon(Ring(rings[0]), [.. rings.Skip(1).Select(Ring)]);
-
-            var allowed = tile.Copy();
-            allowed.ExpandBy(TileMarginDeg);
-            if (!allowed.Contains(polygon.EnvelopeInternal)) return (null, Rejection.OutsideTile);
-
-            // Same formula as the MySQL importer: this value feeds the panel estimate.
-            var area = FootprintGeometry.AreaM2(rings);
-            if (area <= 0) return (null, Rejection.ZeroArea);
-
-            return (new FootprintLine(polygon, geometry.GetRawText(), area), null);
+            using var document = JsonDocument.Parse(text);
+            return Read(document.RootElement, tile);
         }
+        // The second one is a string with half a surrogate pair, which only fails when it is read.
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        {
+            return (null, Rejection.MalformedJson);
+        }
+    }
+
+    private static (FootprintLine? Line, Rejection? Rejection) Read(JsonElement root, Envelope tile)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return (null, Rejection.MalformedJson);
+
+        var geometry = root.TryGetProperty("geometry", out var inner) ? inner : root;
+        if (geometry.ValueKind != JsonValueKind.Object) return (null, Rejection.UnsupportedType);
+
+        if (!HasKnownCrs(root) || !HasKnownCrs(geometry)) return (null, Rejection.UnknownCrs);
+
+        if (!geometry.TryGetProperty("type", out var type) ||
+            type.ValueKind != JsonValueKind.String || !type.ValueEquals("Polygon"))
+            return (null, Rejection.UnsupportedType);
+
+        if (ReadRings(geometry) is not { } rings) return (null, Rejection.BadCoordinates);
+
+        var polygon = Factory.CreatePolygon(Ring(rings[0]), [.. rings.Skip(1).Select(Ring)]);
+
+        var allowed = tile.Copy();
+        allowed.ExpandBy(TileMarginDeg);
+        if (!allowed.Contains(polygon.EnvelopeInternal)) return (null, Rejection.OutsideTile);
+
+        // Same formula as the MySQL importer: this value feeds the panel estimate.
+        var area = FootprintGeometry.AreaM2(rings);
+        if (area <= 0) return (null, Rejection.ZeroArea);
+
+        return (new FootprintLine(polygon, geometry.GetRawText(), area), null);
     }
 
     private static bool HasKnownCrs(JsonElement element) =>
