@@ -13,6 +13,10 @@ namespace SolarRoofAI.Api.Services.Geometry;
 ///
 /// Ekzekutohet nje here, jo per kerkese:  dotnet run --project SolarRoofAI.Api -- import-footprints
 ///
+/// Nese importi nderpritet, ekzekutoje perseri. Cdo tile krahasohet me skedarin e vet
+/// edhe shtohen veq rreshtat qe mungojne; asgje s'fshihet. S'mbeshtetet ne transaksion,
+/// sepse tabela mund te jete MyISAM, qe s'ben rollback.
+///
 /// Te dhenat jane CDLA-Permissive-2.0: ruajtja, perdorimi komercial edhe ML-ja
 /// jane te lejuara, edhe rezultatet e prodhuara s'kane kufizime.
 public sealed class FootprintImporter(
@@ -43,19 +47,26 @@ public sealed class FootprintImporter(
 
         foreach (var (region, quadKey, url) in tiles)
         {
-            var existing = await CountAsync(connection, quadKey, ct);
+            var version = DatasetVersionFromUrl(url);
+            var existing = await LoadExistingAsync(connection, quadKey, ct);
 
-            if (existing > 0)
+            // Versione te ndryshme s'perzihen: e njejta ndertese ka kontur pak ndryshe ne
+            // secilin, edhe do te dilte dy here. As s'dihet a osht tile-i i vjeter i plote.
+            if (existing.Versions.Any(v => v != version))
             {
-                logger.LogInformation("Tile {QuadKey} ({Region}) osht importuar ({Count} rreshta) — po kapercehet.",
-                    quadKey, region, existing);
+                logger.LogWarning(
+                    "Tile {QuadKey} ({Region}) ka {Count} rreshta prej versionit {Existing}, kurse skedari osht " +
+                    "{Version}. S'mund te verifikohet a osht i plote — u la si osht.",
+                    quadKey, region, existing.Count,
+                    string.Join(", ", existing.Versions.Select(v => v ?? "(pa version)")), version ?? "(pa version)");
                 continue;
             }
 
-            var imported = await ImportTileAsync(connection, quadKey, DatasetVersionFromUrl(url), url, ct);
+            var imported = await ImportTileAsync(connection, quadKey, version, url, existing.Boxes, ct);
             total += imported;
 
-            logger.LogInformation("Tile {QuadKey} ({Region}): {Count} gjurme.", quadKey, region, imported);
+            logger.LogInformation("Tile {QuadKey} ({Region}): {Count} gjurme te reja, {Existing} ishin aty.",
+                quadKey, region, imported, existing.Count);
         }
 
         logger.LogInformation("Importi perfundoi: {Total} gjurme te reja.", total);
@@ -92,8 +103,15 @@ public sealed class FootprintImporter(
         return m.Success ? m.Groups[1].Value : null;
     }
 
+    /// `existing` zvogelohet gjate leximit: cdo rresht i skedarit "e harxhon" nje rresht te
+    /// DB-se me te njejten kuti, keshtu qe edhe poligonet e perseritura dalin me numrin e sakte.
     private async Task<int> ImportTileAsync(
-        DbConnection connection, string quadKey, string? datasetVersion, string url, CancellationToken ct)
+        DbConnection connection,
+        string quadKey,
+        string? datasetVersion,
+        string url,
+        Dictionary<BoundingBox, int> existing,
+        CancellationToken ct)
     {
         await using var stream = await http.GetStreamAsync(url, ct);
         await using var gzip = new GZipStream(stream, CompressionMode.Decompress);
@@ -108,6 +126,12 @@ public sealed class FootprintImporter(
 
             var parsed = ParseLine(line);
             if (parsed is null) continue;
+
+            if (existing.TryGetValue(parsed.Value.Box, out var left) && left > 0)
+            {
+                existing[parsed.Value.Box] = left - 1;
+                continue;
+            }
 
             batch.Add(parsed.Value);
 
@@ -124,8 +148,13 @@ public sealed class FootprintImporter(
         return imported;
     }
 
-    private readonly record struct FootprintRow(
-        double MinLon, double MinLat, double MaxLon, double MaxLat, string GeoJson, double Area);
+    /// Identifikon nje gjurme brenda nje tile-i. Vjen drejt prej koordinatave te skedarit;
+    /// siperfaqja s'perdoret, sepse varet prej formules sone.
+    private readonly record struct BoundingBox(double MinLon, double MinLat, double MaxLon, double MaxLat);
+
+    private readonly record struct FootprintRow(BoundingBox Box, string GeoJson, double Area);
+
+    private sealed record ExistingTile(Dictionary<BoundingBox, int> Boxes, HashSet<string?> Versions, int Count);
 
     /// Rreshtat jane ose GeoJSON i paster, ose CSV ku kolona e fundit e mban GeoJSON-in.
     private static FootprintRow? ParseLine(string line)
@@ -157,7 +186,7 @@ public sealed class FootprintImporter(
         // Ruhet gjeometria e paster, jo Feature-i i plote.
         var geometryJson = ExtractGeometry(json) ?? json;
 
-        return new FootprintRow(minLon, minLat, maxLon, maxLat, geometryJson, area);
+        return new FootprintRow(new BoundingBox(minLon, minLat, maxLon, maxLat), geometryJson, area);
     }
 
     private static string? ExtractGeometry(string json)
@@ -188,18 +217,34 @@ public sealed class FootprintImporter(
         return json[..(end + 1)].Replace("\"\"", "\"");
     }
 
-    private static async Task<int> CountAsync(DbConnection connection, string quadKey, CancellationToken ct)
+    private static async Task<ExistingTile> LoadExistingAsync(
+        DbConnection connection, string quadKey, CancellationToken ct)
     {
         await using var cmd = connection.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM `BuildingFootprints` WHERE `QuadKey` = @qk;";
+        cmd.CommandText = """
+            SELECT `MinLon`, `MinLat`, `MaxLon`, `MaxLat`, `DatasetVersion`
+            FROM `BuildingFootprints`
+            WHERE `QuadKey` = @qk;
+            """;
+        Add(cmd, "@qk", quadKey);
 
-        var p = cmd.CreateParameter();
-        p.ParameterName = "@qk";
-        p.Value = quadKey;
-        cmd.Parameters.Add(p);
+        var boxes = new Dictionary<BoundingBox, int>();
+        var versions = new HashSet<string?>();
+        var count = 0;
 
-        var result = await cmd.ExecuteScalarAsync(ct);
-        return Convert.ToInt32(result, CultureInfo.InvariantCulture);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+
+        while (await reader.ReadAsync(ct))
+        {
+            var box = new BoundingBox(
+                reader.GetDouble(0), reader.GetDouble(1), reader.GetDouble(2), reader.GetDouble(3));
+
+            boxes[box] = boxes.GetValueOrDefault(box) + 1;
+            versions.Add(reader.IsDBNull(4) ? null : reader.GetString(4));
+            count++;
+        }
+
+        return new ExistingTile(boxes, versions, count);
     }
 
     private static async Task<int> FlushAsync(
@@ -221,10 +266,10 @@ public sealed class FootprintImporter(
             sb.Append(CultureInfo.InvariantCulture,
                 $"(@qk, @dv, @nx{i}, @ny{i}, @xx{i}, @xy{i}, @g{i}, @a{i})");
 
-            Add(cmd, $"@nx{i}", batch[i].MinLon);
-            Add(cmd, $"@ny{i}", batch[i].MinLat);
-            Add(cmd, $"@xx{i}", batch[i].MaxLon);
-            Add(cmd, $"@xy{i}", batch[i].MaxLat);
+            Add(cmd, $"@nx{i}", batch[i].Box.MinLon);
+            Add(cmd, $"@ny{i}", batch[i].Box.MinLat);
+            Add(cmd, $"@xx{i}", batch[i].Box.MaxLon);
+            Add(cmd, $"@xy{i}", batch[i].Box.MaxLat);
             Add(cmd, $"@g{i}", batch[i].GeoJson);
             Add(cmd, $"@a{i}", batch[i].Area);
         }
