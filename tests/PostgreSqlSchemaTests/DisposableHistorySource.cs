@@ -19,7 +19,7 @@ public sealed class DisposableHistorySource : IAsyncLifetime
     {
         var selected = Environment.GetEnvironmentVariable(HistorySource.ConnectionVariable);
         if (string.IsNullOrWhiteSpace(selected))
-            throw new InvalidOperationException($"History tests require {HistorySource.ConnectionVariable} pointing to a disposable loopback MariaDB 10.2 service. No fallback or skip is allowed.");
+            throw new InvalidOperationException($"History tests require {HistorySource.ConnectionVariable} pointing to a disposable loopback MariaDB service. No fallback or skip is allowed.");
         admin = HistorySource.ValidateDisposableConnection(selected);
         await ExecuteAsync(admin, $"CREATE USER '{reader}'@'%' IDENTIFIED BY '{reader}';");
     }

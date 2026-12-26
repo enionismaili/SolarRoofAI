@@ -15,9 +15,9 @@ public sealed class LocalFolderImageryStore(
 {
     private readonly string _root = options.Value.RootPath;
 
-    public async Task<string> PutAsync(Guid analysisId, byte[] bytes, string contentType, CancellationToken ct)
+    public async Task<string> PutAsync(Guid analysisId, byte[] bytes, string contentType, CancellationToken ct, Guid? attemptId = null)
     {
-        var key = ImageryKeys.For(analysisId, contentType);
+        var key = ImageryKeys.For(analysisId, contentType, attemptId);
         var path = ResolvePath(key);
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

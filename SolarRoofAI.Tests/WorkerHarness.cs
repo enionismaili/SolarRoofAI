@@ -14,8 +14,11 @@ public sealed class FakeProcessor : IAnalysisProcessor
 {
     public Exception? ThrowOnProcess { get; set; }
 
-    public Task ProcessAnalysisAsync(Analysis analysis, CancellationToken cT)
+    public Func<Analysis, CancellationToken, Task>? BeforeProcess { get; set; }
+
+    public async Task ProcessAnalysisAsync(Analysis analysis, CancellationToken cT)
     {
+        if (BeforeProcess is not null) await BeforeProcess(analysis, cT);
         if (ThrowOnProcess is not null)
             throw ThrowOnProcess;
 
@@ -38,7 +41,6 @@ public sealed class FakeProcessor : IAnalysisProcessor
             Provider = "fake"
         };
 
-        return Task.CompletedTask;
     }
 }
 
@@ -46,9 +48,9 @@ public sealed class FakeImageryStore : IImageryStore
 {
     public Dictionary<string, byte[]> Objects { get; } = new();
 
-    public Task<string> PutAsync(Guid analysisId, byte[] bytes, string contentType, CancellationToken ct)
+    public Task<string> PutAsync(Guid analysisId, byte[] bytes, string contentType, CancellationToken ct, Guid? attemptId = null)
     {
-        var key = ImageryKeys.For(analysisId, contentType);
+        var key = ImageryKeys.For(analysisId, contentType, attemptId);
         Objects[key] = bytes;
         return Task.FromResult(key);
     }
@@ -78,16 +80,18 @@ public sealed class WorkerHarness : IDisposable
 
     public WorkerHarness()
     {
-        _connection = new SqliteConnection("DataSource=:memory:");
+        // Separate connections avoid racing a polling reader against the worker's transaction.
+        var connectionString = $"Data Source=worker-{Guid.NewGuid():N};Mode=Memory;Cache=Shared;Pooling=False";
+        _connection = new SqliteConnection(connectionString);
         _connection.Open();
 
-        _options = new DbContextOptionsBuilder<SolarRoofDbContext>().UseSqlite(_connection).Options;
+        _options = new DbContextOptionsBuilder<SolarRoofDbContext>().UseSqlite(connectionString).Options;
 
         using (var seed = new SolarRoofDbContext(_options))
             seed.Database.EnsureCreated();
 
         var services = new ServiceCollection();
-        services.AddDbContext<SolarRoofDbContext>(o => o.UseSqlite(_connection), ServiceLifetime.Scoped);
+        services.AddDbContext<SolarRoofDbContext>(o => o.UseSqlite(connectionString), ServiceLifetime.Scoped);
         services.AddScoped<IAnalysisProcessor>(_ => Processor);
         _provider = services.BuildServiceProvider();
     }
@@ -96,12 +100,12 @@ public sealed class WorkerHarness : IDisposable
 
     public SolarRoofDbContext NewContext() => new(_options);
 
-    public AnalysisWorker CreateWorker() => new(
+    public AnalysisWorker CreateWorker(TimeSpan? processingTimeout = null) => new(
         Queue,
         _provider.GetRequiredService<IServiceScopeFactory>(),
         Store,
         Hub,
-        NullLogger<AnalysisWorker>.Instance);
+        NullLogger<AnalysisWorker>.Instance) { ProcessingTimeLimit = processingTimeout ?? AnalysisRecoveryService.ProcessingTimeout };
 
     public async Task<Analysis> SeedAsync(string status = AnalysisStatus.Pending)
     {

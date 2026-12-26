@@ -12,9 +12,9 @@ public sealed class R2ImageryStore(
 {
     private readonly R2Options _opt = options.Value;
 
-    public async Task<string> PutAsync(Guid analysisId, byte[] bytes, string contentType, CancellationToken ct)
+    public async Task<string> PutAsync(Guid analysisId, byte[] bytes, string contentType, CancellationToken ct, Guid? attemptId = null)
     {
-        var key = ImageryKeys.For(analysisId, contentType);
+        var key = ImageryKeys.For(analysisId, contentType, attemptId);
 
         using var ms = new MemoryStream(bytes, writable: false);
 

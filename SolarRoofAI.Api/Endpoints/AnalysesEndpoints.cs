@@ -34,10 +34,10 @@ public static class AnalysesEndpoints
 
     internal static async Task<IResult> Create(CreateAnalysisRequest request, SolarRoofDbContext dbContext, IAnalysisQueue queue)
     {
-        if(request.Latitude is < -90 or > 90)
+        if(!double.IsFinite(request.Latitude) || request.Latitude is < -90 or > 90)
             return Results.BadRequest("Latitude duhet të jetë në intervaln [-90, 90].");
 
-        if(request.Longitude is < -180 or > 180)
+        if(!double.IsFinite(request.Longitude) || request.Longitude is < -180 or > 180)
             return Results.BadRequest("Longitude duhet të jetë në intervaln [-180, 180].");
 
         var analysis = new Analysis
@@ -182,8 +182,19 @@ public static class AnalysesEndpoints
         if (analysis is null)
             return Results.NotFound();
 
+        if (analysis.Status == status) return Results.NoContent();
+        if (status != AnalysisStatus.Cancelled ||
+            analysis.Status is not (AnalysisStatus.Pending or AnalysisStatus.Processing))
+            return Results.Conflict("Ky tranzicion nuk lejohet. Perdore retry, segments ose recalculate-solar.");
+
         analysis.Status = status;
-        await dbContext.SaveChangesAsync();
+        analysis.Revision = Guid.NewGuid();
+        analysis.CompletedAtUtc = null;
+        analysis.FailedAtUtc = null;
+        analysis.FailureReason = null;
+        analysis.FailureCode = null;
+        analysis.FailureRetryable = null;
+        if (!await SaveMutationAsync(dbContext)) return Results.Conflict("Analiza ndryshoi; provo perseri.");
 
         return Results.NoContent();
     }
@@ -193,12 +204,19 @@ public static class AnalysesEndpoints
         SolarRoofDbContext dbContext,
         Microsoft.Extensions.Options.IOptions<SolarRoofAI.Api.Services.Solar.SolarEstimationOptions> solarOptions)
     {
+        var validationError = AnalysisInputValidator.Validate(request);
+        if (validationError is not null) return Results.BadRequest(validationError);
+
         var analysis = await dbContext.Analyses
             .Include(a => a.RoofModel)
+            .Include(a => a.SolarSummary)
             .FirstOrDefaultAsync(a => a.Id == id);
         if (analysis is null)
             return Results.NotFound();
         
+        if (analysis.Status is AnalysisStatus.Pending or AnalysisStatus.Processing)
+            return Results.Conflict("Anulo ose prit perfundimin e analizes para redaktimit.");
+
         var existing = await dbContext.RoofSegments
             .Where(rs => rs.AnalysisId == id)
             .ToListAsync();
@@ -260,15 +278,26 @@ public static class AnalysesEndpoints
                 "Numri i paneleve osht nxjerre me pjesetim siperfaqeje, pa panel packing gjeometrik.",
                 "Hijezimi prej ndertesave ose pemeve s'osht modeluar.",
             ]);
-
-            analysis.Status = AnalysisStatus.Completed;
-            analysis.StartedAtUtc ??= DateTime.UtcNow;
-            analysis.CompletedAtUtc = DateTime.UtcNow;
-            analysis.FailedAtUtc = null;
-            analysis.FailureReason = null;
         }
 
-        await dbContext.SaveChangesAsync();
+        // Invalidate all derived output, including when the last segment is removed.
+        if (analysis.SolarSummary is not null)
+            dbContext.SolarSummaries.Remove(analysis.SolarSummary);
+        if (segments.Count == 0)
+        {
+            if (analysis.RoofModel is not null) dbContext.RoofModels.Remove(analysis.RoofModel);
+            analysis.AssumptionsJson = null;
+            analysis.WarningsJson = null;
+        }
+        analysis.Status = AnalysisStatus.NeedsReview;
+        analysis.Revision = Guid.NewGuid();
+        analysis.CompletedAtUtc = null;
+        analysis.FailedAtUtc = null;
+        analysis.FailureReason = null;
+        analysis.FailureCode = null;
+        analysis.FailureRetryable = null;
+        analysis.WarningCodesJson = null;
+        if (!await SaveMutationAsync(dbContext)) return Results.Conflict("Analiza ndryshoi; provo perseri.");
         return Results.NoContent();
     }
     internal static async Task<IResult> Delete(Guid id, SolarRoofDbContext dbContext, IImageryStore imageryStore, CancellationToken ct)
@@ -284,10 +313,19 @@ public static class AnalysesEndpoints
         if(segments.Count > 0)
             dbContext.RoofSegments.RemoveRange(segments);
 
+        // Mos u mbeshtet te cascade e DB-se: pa foreign keys keta rreshta do te mbesnin
+        // pa analize.
+        dbContext.SolarSummaries.RemoveRange(
+            await dbContext.SolarSummaries.Where(s => s.AnalysisId == id).ToListAsync(ct));
+        dbContext.RoofModels.RemoveRange(
+            await dbContext.RoofModels.Where(r => r.AnalysisId == id).ToListAsync(ct));
+        dbContext.BuildingFootprints.RemoveRange(
+            await dbContext.BuildingFootprints.Where(f => f.AnalysisId == id).ToListAsync(ct));
+
         var objectKey = analysis.ImageryObjectKey;
 
         dbContext.Analyses.Remove(analysis);
-        await dbContext.SaveChangesAsync(ct);
+        if (!await SaveMutationAsync(dbContext, ct)) return Results.Conflict("Analiza ndryshoi; provo perseri.");
 
         // Fshije objektin mas DB-se: nese kjo deshton, mbetet orphan ne storage,
         // s'mbetet rresht ne DB qe pikon te ni objekt te fshire.
@@ -318,8 +356,15 @@ public static class AnalysesEndpoints
             dbContext.RoofSegments.RemoveRange(segments);
 
         analysis.Status = AnalysisStatus.Pending;
+        analysis.Revision = Guid.NewGuid();
+        analysis.StartedAtUtc = null;
+        analysis.CompletedAtUtc = null;
+        analysis.FailedAtUtc = null;
         analysis.FailureReason = null;
-        await dbContext.SaveChangesAsync();
+        analysis.FailureCode = null;
+        analysis.FailureRetryable = null;
+        analysis.WarningCodesJson = null;
+        if (!await SaveMutationAsync(dbContext)) return Results.Conflict("Analiza ndryshoi; provo perseri.");
         await queue.EnqueueAsync(analysis.Id);
 
         return Results.Accepted($"/api/analyses/{analysis.Id}", new { analysis.Id, analysis.Status });
@@ -371,6 +416,11 @@ public static class AnalysesEndpoints
         if (analysis is null)
             return Results.NotFound();
 
+        if (analysis.Status is not (AnalysisStatus.NeedsReview or AnalysisStatus.Completed or AnalysisStatus.CompletedWithWarnings))
+            return Results.Conflict("Rillogaritja kerkon nje analize te perfunduar ose NeedsReview.");
+        if (analysis.RoofModel is null)
+            return Results.Conflict("Mungon modeli i catise. Jep segmente te vlefshme para rillogaritjes.");
+
         // Segmentet e vizatuara jane siperfaqe REALE catie: mbetet veq setback-u,
         // jo faktori i Modelit A qe mbulon edhe orientimin.
         var usableAreaM2 = analysis.RoofSegments.Count > 0
@@ -391,10 +441,11 @@ public static class AnalysesEndpoints
         var solar = solarEstimator.EstimateFromArea(usableAreaM2, resource);
 
         // upsert SolarSummary
-        analysis.SolarSummary ??= new SolarRoofAI.Api.Domain.SolarSummary
+        if (analysis.SolarSummary is null)
         {
-            AnalysisId = analysis.Id
-        };
+            analysis.SolarSummary = new SolarSummary { AnalysisId = analysis.Id };
+            dbContext.SolarSummaries.Add(analysis.SolarSummary);
+        }
 
         analysis.SolarSummary.EstimatedPanelsFit = solar.EstimatedPanelsFit;
         analysis.SolarSummary.EstimatedSystemKw = solar.EstimatedSystemKw;
@@ -408,7 +459,19 @@ public static class AnalysesEndpoints
         analysis.SolarSummary.ScenarioTiltDeg = resource?.TiltDeg;
         analysis.SolarSummary.ScenarioPvgisAspect = resource?.PvgisAspect;
 
-        await dbContext.SaveChangesAsync(ct);
+        var codes = AnalysisNotes.FromJson(analysis.WarningCodesJson);
+        codes.RemoveAll(code => code == AnalysisWarningCode.SolarProviderUnavailable);
+        if (resource?.SpecificYieldKwhPerKwp is not > 0)
+            codes.Add(AnalysisWarningCode.SolarProviderUnavailable);
+        analysis.WarningCodesJson = AnalysisNotes.ToJson(codes);
+        analysis.Status = codes.Count > 0 ? AnalysisStatus.CompletedWithWarnings : AnalysisStatus.Completed;
+        analysis.CompletedAtUtc = DateTime.UtcNow;
+        analysis.FailedAtUtc = null;
+        analysis.FailureReason = null;
+        analysis.FailureCode = null;
+        analysis.FailureRetryable = null;
+        analysis.Revision = Guid.NewGuid();
+        if (!await SaveMutationAsync(dbContext, ct)) return Results.Conflict("Analiza ndryshoi; rillogarite perseri.");
 
         // ktheje komplet analysis dto (qe me i pa edhe segments + solarSummary)
         var segments = analysis.RoofSegments
@@ -512,6 +575,20 @@ public static class AnalysesEndpoints
             AnalysisNotes.FromJson(row.WarningCodesJson)));
     }
 
+
+    private static async Task<bool> SaveMutationAsync(SolarRoofDbContext db, CancellationToken ct = default)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
+    }
 
     internal static async Task GetEvents(HttpContext ctx, Guid id, IAnalysisEventHub hub, CancellationToken ct)
     {

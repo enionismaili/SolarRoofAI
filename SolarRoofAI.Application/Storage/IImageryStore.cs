@@ -4,7 +4,7 @@ namespace SolarRoofAI.Api.Services.Storage;
 public interface IImageryStore
 {
     /// Ngarkon imazhin dhe kthen object key-in qe ruhet ne DB.
-    Task<string> PutAsync(Guid analysisId, byte[] bytes, string contentType, CancellationToken ct);
+    Task<string> PutAsync(Guid analysisId, byte[] bytes, string contentType, CancellationToken ct, Guid? attemptId = null);
 
     /// Kthen null nese objekti nuk ekziston.
     Task<StoredImagery?> GetAsync(string objectKey, CancellationToken ct);
@@ -16,9 +16,11 @@ public sealed record StoredImagery(Stream Content, string ContentType, long Cont
 
 public static class ImageryKeys
 {
-    /// Key deterministik: retry-t e njejtes analize e mbishkruajne objektin, s'mbesin orphans.
-    public static string For(Guid analysisId, string? contentType) =>
-        $"analyses/{analysisId:D}/imagery{ExtensionFor(contentType)}";
+    /// A worker attempt writes its own object; old workers cannot overwrite newer imagery.
+    public static string For(Guid analysisId, string? contentType, Guid? attemptId = null) =>
+        attemptId is { } attempt
+            ? $"analyses/{analysisId:D}/{attempt:D}/imagery{ExtensionFor(contentType)}"
+            : $"analyses/{analysisId:D}/imagery{ExtensionFor(contentType)}";
 
     public static string ExtensionFor(string? contentType) => contentType?.ToLowerInvariant() switch
     {

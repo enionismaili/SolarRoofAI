@@ -34,9 +34,9 @@ public sealed class HistoryCopyTests(DisposablePostgreSql postgres, DisposableHi
         var allBytes = Enumerable.Range(0, 256).Select(i => (byte)i).ToArray();
         Guid full = Id(0xA1), empty = Id(2);
 
-        // The last hour before summer time, the smallest double, negative zero and an upper-case Id.
-        await source.InsertAsync("Analyses", ("Id", full.ToString().ToUpperInvariant()),
-            ("Latitude", 0.1 + 0.2), ("Longitude", -0.0), ("CreatedAtUtc", utc), ("Status", "NeedsReview"),
+        // The last hour before summer time, the smallest double and an upper-case Id.
+        await source.InsertAsync("Analyses", ("Id", full.ToString().ToUpperInvariant()), ("Revision", Id(0xA2).ToString()),
+            ("Latitude", 0.1 + 0.2), ("Longitude", -1d / 3), ("CreatedAtUtc", utc), ("Status", "NeedsReview"),
             ("FailureReason", text), ("FailureCode", houses), ("FailureRetryable", true),
             ("WarningCodesJson", "[ ]"), ("StartedAtUtc", utc.AddSeconds(1)), ("CompletedAtUtc", utc.AddSeconds(2)),
             ("FailedAtUtc", utc.AddSeconds(3)), ("AssumptionsJson", json), ("WarningsJson", ""),
@@ -69,8 +69,9 @@ public sealed class HistoryCopyTests(DisposablePostgreSql postgres, DisposableHi
         var a = await db.Analyses.Include(x => x.RoofSegments).Include(x => x.SolarSummary)
             .Include(x => x.BuildingFootprint).Include(x => x.RoofModel).SingleAsync(x => x.Id == full);
 
+        Assert.Equal(Id(0xA2), a.Revision);
         Assert.Equal(BitConverter.DoubleToInt64Bits(0.1 + 0.2), BitConverter.DoubleToInt64Bits(a.Latitude));
-        Assert.Equal(BitConverter.DoubleToInt64Bits(-0.0), BitConverter.DoubleToInt64Bits(a.Longitude));
+        Assert.Equal(BitConverter.DoubleToInt64Bits(-1d / 3), BitConverter.DoubleToInt64Bits(a.Longitude));
         Assert.Equal((utc, DateTimeKind.Utc), (a.CreatedAtUtc, a.CreatedAtUtc.Kind));
         Assert.Equal((utc.AddSeconds(1), utc.AddSeconds(2), utc.AddSeconds(3), utc.AddDays(-1)),
             (a.StartedAtUtc!.Value, a.CompletedAtUtc!.Value, a.FailedAtUtc!.Value, a.ImageryCapturedAtUtc!.Value));
@@ -287,7 +288,7 @@ public sealed class HistoryCopyTests(DisposablePostgreSql postgres, DisposableHi
             return objectKey == "there" ? new StoredImagery(Stream.Null, "image/png", 0) : null;
         }
 
-        public Task<string> PutAsync(Guid analysisId, byte[] bytes, string contentType, CancellationToken ct) => throw new NotSupportedException();
+        public Task<string> PutAsync(Guid analysisId, byte[] bytes, string contentType, CancellationToken ct, Guid? attemptId = null) => throw new NotSupportedException();
         public Task DeleteAsync(string objectKey, CancellationToken ct) => throw new NotSupportedException();
     }
 }

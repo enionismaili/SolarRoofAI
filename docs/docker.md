@@ -64,9 +64,9 @@ perdor probe-n e orkestratorit (Kubernetes `httpGet`, Docker Compose `healthchec
 me nje shell test) ne vend te `HEALTHCHECK` ne Dockerfile.
 
 **Queue-ja osht in-memory.** Nje container qe vdes mes procesimit i len analizat ne
-`Processing`; `AnalysisRecoveryService` i cliron ne startup-in e ardhshem. Me shume
-se nje replike do te kerkonte queue te vertete (Cloudflare Queues, Redis, SQS) —
-tani per tani mbaje ne nje replike te vetme.
+`Processing`; `AnalysisRecoveryService` i kthen ne `Pending` pasi t'u skadoje lease-i
+(10 minuta). Tani per tani mbaje ne nje replike te vetme: ngjarjet e progresit (SSE)
+dalin vetem prej replikes qe po e procesin analizen. Shih [konsistencen](storage.md).
 
 ## Madhesia e build context-it
 

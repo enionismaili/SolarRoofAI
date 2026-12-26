@@ -54,16 +54,16 @@ Content-Type: application/json
   ]
 }
 
-### Recalculate the solar estimate from the stored segments
+### Recalculate the solar estimate (needed after replacing segments, which sets NeedsReview)
 POST {{host}}/api/analyses/{{analysisId}}/recalculate-solar
 Accept: application/json
 
-### Set status (only Pending, Processing, Completed, Failed are accepted)
+### Cancel (allowed only while Pending or Processing; other changes return 409)
 PUT {{host}}/api/analyses/{{analysisId}}/status
 Content-Type: application/json
 
 {
-  "status": "Completed"
+  "status": "Cancelled"
 }
 
 ### Unknown status is rejected with 400
