@@ -2,6 +2,10 @@ namespace SolarRoofAI.Api.Domain;
 public class Analysis
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    // Changes on every mutation; also identifies the worker attempt that owns a lease.
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    public Guid Revision { get; set; } = Guid.NewGuid();
+
     public double Latitude { get; set; }
     public double Longitude { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

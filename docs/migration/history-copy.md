@@ -1,7 +1,7 @@
 # Copying the analysis history to PostgreSQL
 
 This is the rehearsal that `postgresql-schema.md` planned as "PR #6" (GitHub PR 6 is something
-else: the footprint import). **It has only ever run on test data.** The API still uses
+else: the footprint import). **It has never copied real data.** The API still uses
 MySQL/MariaDB, and the command accepts only disposable loopback databases on both sides.
 
 `tooling/SolarRoofAI.PostgreSql.History` copies the five tables of analysis history: `Analyses`,
@@ -59,7 +59,8 @@ connected, because no real key has been used.
 
 ## Rehearsal, 25 December 2026
 
-MariaDB 10.2.44, the version of the real server, and PostgreSQL 17/PostGIS 3.5, in local containers.
+MariaDB 10.2.44 and PostgreSQL 17/PostGIS 3.5, in local containers. The real server turned out to run
+MariaDB 10.11, so CI now tests against that version.
 
 The current API wrote six analyses to MariaDB with its external providers switched off. One was
 then turned into an old-style row with its image in the database. These were copied, then
@@ -75,9 +76,8 @@ multiplied to 2,000 analyses with 8,000 dependent rows and 594 MB of images in t
 - Copy, restored MariaDB and restored PostgreSQL all had the same 10,000 rows, value for value.
 - **Going back works before the switch.** The API ran on the restored MariaDB, returned both an old
   and a new image byte for byte, and accepted a new analysis.
-- How many analyses the real database holds is not known, so neither is the real duration.
 
-The tests in `HistoryCopyTests.cs` run in CI on MariaDB 10.2 and cover the table above, 15 kinds of
+The tests in `HistoryCopyTests.cs` run in CI on MariaDB 10.11 and cover the table above, 15 kinds of
 damage, Unicode, the smallest and largest numbers, and a 6 MB image hashed by both servers.
 
 ## Commands
@@ -102,9 +102,8 @@ dotnet ef migrations script --project SolarRoofAI.Api --output tests/history-cop
 
 ## Not done
 
-- **The real database.** The next step is a backup of it, restored into a local MariaDB, and
-  `check` on that. It shows the size, the damage if any, and where the images are, without the tool
-  ever connecting to the real server.
+- **The real copy.** Before it, restore a fresh backup into a local MariaDB and run `check` on that.
+  The tool never needs to connect to the real server.
 - **Going back after the switch.** Once the API writes to PostgreSQL, new analyses exist only there,
   and nothing copies them back. Until that is built, returning to MariaDB would lose them.
 - The API on PostgreSQL. One difference to expect: it returns times from MySQL without a `Z`, and

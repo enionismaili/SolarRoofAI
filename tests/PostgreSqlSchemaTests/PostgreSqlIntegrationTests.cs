@@ -42,7 +42,7 @@ public sealed class PostgreSqlIntegrationTests(DisposablePostgreSql database) : 
         var names = await QueryStrings("SELECT tablename AS \"Value\" FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('spatial_ref_sys', '__EFMigrationsHistory')");
         Assert.Equal(new[] { "Analyses", "AnalysisBuildingFootprints", "BuildingFootprints", "RoofModels", "RoofSegments", "SolarSummaries" }.Order(), names);
         var history = await db.Database.GetAppliedMigrationsAsync();
-        Assert.EndsWith("_InitialPostgreSql", Assert.Single(history));
+        Assert.Equal(["InitialPostgreSql", "AddAnalysisRevision"], history.Select(m => m[(m.IndexOf('_') + 1)..]));
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
 
@@ -190,6 +190,18 @@ public sealed class PostgreSqlIntegrationTests(DisposablePostgreSql database) : 
         AddDependent(table, Guid.Parse("30000000-0000-0000-0000-000000000002"));
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
         Assert.Equal(PostgresErrorCodes.UniqueViolation, Assert.IsType<PostgresException>(error.InnerException).SqlState);
+    }
+
+    [Fact]
+    public async Task A_write_based_on_an_old_revision_is_rejected()
+    {
+        var analysis = NewAnalysis();
+        db.Add(analysis);
+        await db.SaveChangesAsync();
+        var newer = Guid.NewGuid();
+        await db.Analyses.ExecuteUpdateAsync(s => s.SetProperty(a => a.Revision, newer));
+        analysis.Status = AnalysisStatus.Cancelled;
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
     }
 
     private void AddDependent(string table, Guid id)

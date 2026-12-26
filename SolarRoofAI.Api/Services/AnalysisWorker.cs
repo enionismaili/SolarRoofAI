@@ -12,6 +12,8 @@ public sealed class AnalysisWorker(
     IAnalysisEventHub events,
     ILogger<AnalysisWorker> logger) : BackgroundService
 {
+    internal TimeSpan ProcessingTimeLimit { get; init; } = AnalysisRecoveryService.ProcessingTimeout;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("AnalysisWorker started.");
@@ -29,6 +31,10 @@ public sealed class AnalysisWorker(
                 break;
             }
 
+            var attemptId = Guid.NewGuid();
+            using var processing = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            processing.CancelAfter(ProcessingTimeLimit);
+            var processToken = processing.Token;
             try
             {
                 using var scope = scopeFactory.CreateScope();
@@ -40,11 +46,14 @@ public sealed class AnalysisWorker(
                     .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Pending)
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(x => x.Status, AnalysisStatus.Processing)
+                        .SetProperty(x => x.Revision, attemptId)
+                        .SetProperty(x => x.FailureCode, (string?)null)
+                        .SetProperty(x => x.FailureRetryable, (bool?)null)
                         .SetProperty(x => x.StartedAtUtc, DateTime.UtcNow)
                         .SetProperty(x => x.CompletedAtUtc, (DateTime?)null)
                         .SetProperty(x => x.FailedAtUtc, (DateTime?)null)
                         .SetProperty(x => x.FailureReason, (string?)null),
-                        stoppingToken);
+                        processToken);
 
                 if (movedToProcessing == 0)
                 {
@@ -58,7 +67,7 @@ public sealed class AnalysisWorker(
                 //2. merre analizen mas tranzicionit (NO TRACKING, qe mos me pas problem n'SaveChanges)
                 var analysis = await db.Analyses
                     .AsNoTracking()
-                    .FirstOrDefaultAsync(a => a.Id == analysisId, stoppingToken);
+                    .FirstOrDefaultAsync(a => a.Id == analysisId && a.Revision == attemptId, processToken);
 
                 if (analysis is null)
                 {
@@ -68,7 +77,8 @@ public sealed class AnalysisWorker(
 
                 //3. procesimi i analizave (me shtu segmente n'tracked entities)
                 Publish(analysisId, "progress", "Po detektohen segmentet e catise.", 40);
-                await processor.ProcessAnalysisAsync(analysis, stoppingToken);
+                await processor.ProcessAnalysisAsync(analysis, processToken).WaitAsync(processToken);
+                processToken.ThrowIfCancellationRequested();
 
                 //3.1 ngarko imagery ne object store, ne DB ruhet veq key-i
                 if (analysis.ImageryBytes is null || analysis.ImageryBytes.Length == 0)
@@ -79,52 +89,54 @@ public sealed class AnalysisWorker(
 
                 // Upload PARA transaksionit. Nese tx-i bon rollback, mbetet ni objekt orphan ne R2,
                 // qe osht ma mire se ni rresht ne DB qe pikon te nje objekt qe s'ekziston.
-                // Key-i osht deterministik, keshtu qe retry-t e mbishkruajne — s'shumohen orphans.
+                // Attempt-specific keys prevent a late upload from overwriting a newer result.
                 Publish(analysisId, "progress", "Po ruhet imagery.", 70);
 
                 var imageryObjectKey = await imageryStore.PutAsync(
-                    analysisId, analysis.ImageryBytes, analysis.ImageryContentType!, stoppingToken);
+                    analysisId, analysis.ImageryBytes, analysis.ImageryContentType!, processToken, attemptId);
 
                 // DB writes + status completion duhet me kon atomic, po MySqlRetryingExecutionStrategy duhet me kon aktiv
                 // user transactions inside the execution strategy.
+                var completedRevision = Guid.NewGuid();
                 var strategy = db.Database.CreateExecutionStrategy();
                 await strategy.ExecuteAsync(async () =>
                 {
-                    await using var tx = await db.Database.BeginTransactionAsync(stoppingToken);
+                    db.ChangeTracker.Clear();
+                    await using var tx = await db.Database.BeginTransactionAsync(processToken);
 
                     var imageryUpdated = await db.Analyses
-                        .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing)
+                        .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing && a.Revision == attemptId)
                         .ExecuteUpdateAsync(s => s
                             .SetProperty(x => x.ImageryObjectKey, imageryObjectKey)
                             .SetProperty(x => x.ImageryContentType, analysis.ImageryContentType)
                             .SetProperty(x => x.ImagerySource, analysis.ImagerySource)
                             .SetProperty(x => x.ImageryAttribution, analysis.ImageryAttribution)
                             .SetProperty(x => x.ImageryCapturedAtUtc, analysis.ImageryCapturedAtUtc),
-                            stoppingToken);
+                            processToken);
 
                     if (imageryUpdated == 0)
                     {
                         logger.LogWarning("Imagery for Analysis {AnalysisId} was not persisted (status changed).", analysisId);
-                        await tx.RollbackAsync(stoppingToken);
+                        await tx.RollbackAsync(processToken);
                         return;
                     }
 
                     // duhet me u siguru qe retries jon t'sigurta, kshtu qe fshije naj output paraprak nese para se me e shtu njo t'ri
                     await db.RoofSegments
                         .Where(s => s.AnalysisId == analysisId)
-                        .ExecuteDeleteAsync(stoppingToken);
+                        .ExecuteDeleteAsync(processToken);
 
                     await db.SolarSummaries
                         .Where(s => s.AnalysisId == analysisId)
-                        .ExecuteDeleteAsync(stoppingToken);
+                        .ExecuteDeleteAsync(processToken);
 
                     await db.BuildingFootprints
                         .Where(f => f.AnalysisId == analysisId)
-                        .ExecuteDeleteAsync(stoppingToken);
+                        .ExecuteDeleteAsync(processToken);
 
                     await db.RoofModels
                         .Where(r => r.AnalysisId == analysisId)
-                        .ExecuteDeleteAsync(stoppingToken);
+                        .ExecuteDeleteAsync(processToken);
 
                     //3.2 ruj segmentet e gjeneruara (veq inserts), pa e prek Analysis entity
                     var segments = analysis.RoofSegments ?? new List<RoofSegment>();
@@ -155,14 +167,14 @@ public sealed class AnalysisWorker(
                     }
 
                     await db.Analyses
-                        .Where(a => a.Id == analysisId)
+                        .Where(a => a.Id == analysisId && a.Revision == attemptId)
                         .ExecuteUpdateAsync(s => s
                             .SetProperty(x => x.AssumptionsJson, analysis.AssumptionsJson)
                             .SetProperty(x => x.WarningsJson, analysis.WarningsJson)
                             .SetProperty(x => x.WarningCodesJson, analysis.WarningCodesJson),
-                            stoppingToken);
+                            processToken);
 
-                    await db.SaveChangesAsync(stoppingToken);
+                    await db.SaveChangesAsync(processToken);
 
                     //4. shkruje si completed VEQ NESE osht hala n'procesim (atomic, pa concurrency surprises)
                     // Kushtet qe ia ulen besueshmerine e bejne CompletedWithWarnings, jo Completed.
@@ -171,32 +183,36 @@ public sealed class AnalysisWorker(
                         : AnalysisStatus.Completed;
 
                     var movedToCompleted = await db.Analyses
-                        .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing)
+                        .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing && a.Revision == attemptId)
                         .ExecuteUpdateAsync(s => s
                             .SetProperty(x => x.Status, finalStatus)
+                            .SetProperty(x => x.Revision, completedRevision)
                             .SetProperty(x => x.CompletedAtUtc, DateTime.UtcNow)
                             .SetProperty(x => x.FailedAtUtc, (DateTime?)null)
                             .SetProperty(x => x.FailureReason, (string?)null)
                             .SetProperty(x => x.FailureCode, (string?)null)
                             .SetProperty(x => x.FailureRetryable, (bool?)null),
-                            stoppingToken);
+                            processToken);
 
                     if (movedToCompleted == 0)
                     {
                         logger.LogWarning("Analysis {AnalysisId} could not be marked Completed (status changed).", analysisId);
-                        await tx.RollbackAsync(stoppingToken);
+                        await tx.RollbackAsync(processToken);
                         return;
                     }
 
-                    await tx.CommitAsync(stoppingToken);
+                    await tx.CommitAsync(processToken);
 
                     Publish(analysisId, "completed", "Analiza perfundoi me sukses.", 100);
-                    events.Complete(analysisId);
                 });
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Failed processing analysis {AnalysisId}", analysisId);
+
+                // Shutdown leaves the lease for recovery; do not label an interrupted job failed.
+                if (stoppingToken.IsCancellationRequested)
+                    break;
 
                 // shkruje si Failed nese kurqysh nuk e proceson
                 try
@@ -207,7 +223,8 @@ public sealed class AnalysisWorker(
                     // §10: klienti merr kod + mesazh te sigurt. Diagnostika mbetet ne log.
                     var failure = ex as AnalysisFailureException;
 
-                    var code = failure?.Code ?? AnalysisFailureCode.UnexpectedError;
+                    var code = failure?.Code ?? (processing.IsCancellationRequested
+                        ? AnalysisFailureCode.AnalysisTimedOut : AnalysisFailureCode.UnexpectedError);
                     var retryable = failure?.Retryable ?? true;
 
                     var reason = failure?.PublicMessage
@@ -216,10 +233,12 @@ public sealed class AnalysisWorker(
                     if (reason.Length > 800)
                         reason = reason[..800];
 
-                    await db.Analyses
-                        .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing)
+                    var failedRevision = Guid.NewGuid();
+                    var failed = await db.Analyses
+                        .Where(a => a.Id == analysisId && a.Status == AnalysisStatus.Processing && a.Revision == attemptId)
                         .ExecuteUpdateAsync(s => s
                             .SetProperty(x => x.Status, AnalysisStatus.Failed)
+                            .SetProperty(x => x.Revision, failedRevision)
                             .SetProperty(x => x.FailureCode, code)
                             .SetProperty(x => x.FailureRetryable, (bool?)retryable)
                             .SetProperty(x => x.FailedAtUtc, DateTime.UtcNow)
@@ -227,15 +246,15 @@ public sealed class AnalysisWorker(
                             .SetProperty(x => x.FailureReason, reason),
                             stoppingToken);
 
-                    Publish(analysisId, "failed", reason, null);
+                    if (failed > 0) Publish(analysisId, "failed", reason, null);
                 }
                 catch { /* veq injoroje */ }
-                finally
-                {
-                    // Mbylle stream-in edhe nese shkrimi n'DB deshtoi — perndryshe
-                    // klienti SSE rri i varur pa marr kurre nje event mbyllje.
-                    events.Complete(analysisId);
-                }
+            }
+            finally
+            {
+                // Mbylle stream-in ne cdo dalje: edhe kur shkrimi n'DB deshtoi, edhe kur analiza
+                // u anulua ose u fshi nderkohe. Perndryshe klienti SSE rri i varur.
+                events.Complete(analysisId);
             }
         }
 

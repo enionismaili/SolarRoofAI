@@ -42,7 +42,7 @@ builder.Services.AddScoped<IAnalysisProcessor, MockAnalysisProcessor>();
 builder.Services.AddHostedService<AnalysisWorker>();
 builder.Services.AddSingleton<IAnalysisEventHub, AnalysisEventHub>();
 
-// Queue-ja osht in-memory: ne restart, ri-vendos 'Pending' dhe cliro 'Processing' te mbetura.
+// Periodic recovery requeues Pending work and reclaims expired Processing leases.
 builder.Services.AddHostedService<AnalysisRecoveryService>();
 
 // ---- Imagery provider (prej ku merret imazhi) ----

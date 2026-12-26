@@ -157,5 +157,10 @@ ALTER TABLE `Analyses` ADD `WarningCodesJson` longtext CHARACTER SET utf8mb4 NUL
 INSERT INTO `__EFMigrationsHistory` (`MigrationId`, `ProductVersion`)
 VALUES ('20260731121804_AddFailureCodeAndWarningCodes', '9.0.10');
 
+ALTER TABLE `Analyses` ADD `Revision` char(36) COLLATE ascii_general_ci NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000';
+
+INSERT INTO `__EFMigrationsHistory` (`MigrationId`, `ProductVersion`)
+VALUES ('20261015194349_AddAnalysisRevision', '9.0.10');
+
 COMMIT;
 

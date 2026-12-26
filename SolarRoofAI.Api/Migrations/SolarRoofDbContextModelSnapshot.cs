@@ -78,6 +78,10 @@ namespace SolarRoofAI.Api.Migrations
                     b.Property<double>("Longitude")
                         .HasColumnType("double");
 
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)");
+
                     b.Property<DateTime?>("StartedAtUtc")
                         .HasColumnType("datetime(6)");
 

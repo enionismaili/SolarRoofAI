@@ -33,7 +33,7 @@ jobs:
           --health-retries 12
       # Same version as the real source server. Only the history copy tests use it.
       mariadb:
-        image: mariadb:10.2
+        image: mariadb:10.11
         env:
           MYSQL_ROOT_PASSWORD: disposable-history-ci-only
           MYSQL_ROOT_HOST: '%'

@@ -118,3 +118,13 @@ VALUES ('20261016201601_InitialPostgreSql', '10.0.13');
 
 COMMIT;
 
+START TRANSACTION;
+ALTER TABLE "Analyses" ADD "Revision" uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000';
+
+ALTER TABLE "Analyses" ALTER COLUMN "Revision" DROP DEFAULT;
+
+INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+VALUES ('20261226153650_AddAnalysisRevision', '10.0.13');
+
+COMMIT;
+
